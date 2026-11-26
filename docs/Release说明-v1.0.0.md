@@ -1,6 +1,6 @@
 # Project Hub v1.0.0
 
-当前为本地 Release 草稿，尚未上传 GitHub。
+这是 Project Hub 首个本地发布版本。当前已完成本地发布准备，源码基线由本地 Git tag `v1.0.0` 标记；GitHub Release 附件尚未上传。本文档、源码标签和 ZIP 校验值构成当前交付记录。
 
 ## 下载
 

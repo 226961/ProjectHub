@@ -2,6 +2,8 @@
 
 本地优先的个人项目管理与交接记录桌面应用。它记录项目目标、阶段、任务、需求池和当前主线，保存不可变的交接快照，并把“执行 / 验证 / 人工验收”分开登记。工具不会自动运行 AI、不会替用户验收，也不提供云端同步。
 
+当前公开版本：`v1.0.0`（首个本地发布标记）。源码、验证范围和 Windows 免安装包说明见 [v1.0.0 发布说明](docs/Release说明-v1.0.0.md)；GitHub Release 附件尚未上传。
+
 - 技术栈：Tauri 2 + Rust + SQLite；前端 React 19 + TypeScript + Vite。
 - 平台：Windows x64，需要 WebView2。当前提供未签名的目录包，没有安装器、自动更新或云服务。
 - 定位：单人本地使用，界面语言为中文。
@@ -40,7 +42,7 @@
 | `npm run test:rust` | 运行 Rust 后端回归测试（使用锁文件） |
 | `npm run build` | 类型检查、Vite 与 Rust release 构建，输出候选桌面端及受控 CLI |
 | `npm run release:live` | 自动备份现行 live 库与旧程序，将候选程序切换为正式入口 |
-| `npm run package:portable` | 把已有候选整理为本地未发布的 Windows x64 ZIP，不含用户数据 |
+| `npm run package:portable` | 把已有候选整理为 v1.0.0 Windows x64 ZIP，不含用户数据 |
 | `npm run cli -- <channel> [json]` | 通过受控 CLI 读写本地数据（封禁人工验收与整库恢复） |
 | `npm run dev` | 启动 Tauri 开发窗口 |
 | `npm run tauri:candidate` | 运行候选程序，使用独立候选数据目录 |
