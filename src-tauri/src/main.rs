@@ -19,6 +19,7 @@ struct Backend {
     service: Mutex<Service>,
     active: AtomicUsize,
     root: std::path::PathBuf,
+    _instance_guard: desktop::InstanceGuard,
 }
 struct Active<'a>(&'a AtomicUsize);
 impl Drop for Active<'_> {
@@ -57,15 +58,16 @@ async fn project_hub_invoke(
     let handle = app.clone();
     let work=tauri::async_runtime::spawn_blocking(move || {
         let state=handle.state::<Backend>();let _active=Active(&state.active);
-        let mut service=state.service.lock().map_err(|_|AppError::storage("数据库连接状态异常，请退出后重试"))?;
         let input=input.unwrap_or(Value::Null);
         if channel=="system:status" {
             if !input.is_null() {return Err(AppError::invalid("此命令不接受参数"));}
+            let service=state.service.lock().map_err(|_|AppError::storage("数据库连接状态异常，请退出后重试"))?;
             let version:String=service.database.connection()?.query_row("SELECT sqlite_version()",[],|r|r.get(0))?;
             let schema:i64=service.database.connection()?.pragma_query_value(None,"user_version",|r|r.get(0))?;
             return Ok(json!({"appVersion":handle.package_info().version.to_string(),"runtime":"tauri","runtimeVersion":tauri::VERSION,"webviewVersion":tauri::webview_version().ok(),"sqliteVersion":version,"schemaVersion":schema,"databasePath":service.database.file.to_string_lossy(),"packaged":!tauri::is_dev()}));
         }
-        if let Some(value)=desktop::dispatch(&window,&handle,&state.root,&mut service,&channel,&input)? {return Ok(value);}
+        if let Some(value)=desktop::dispatch(&window,&handle,&state.root,&state.service,&channel,&input)? {return Ok(value);}
+        let mut service=state.service.lock().map_err(|_|AppError::storage("数据库连接状态异常，请退出后重试"))?;
         service.dispatch(&channel,input)
     }).await;
     match work {
@@ -91,13 +93,13 @@ fn main() {
 }
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (paths, _test_mode) = RuntimePaths::from_args(std::env::args().skip(1))?;
+    let title = desktop::window_title(&paths.profile);
+    // 按数据目录（根路径 + profile）隔离单实例锁，避免正式版挡住开发、候选或隔离测试实例。
+    let Some(instance_guard) = desktop::acquire_instance_lock(&paths.instance_lock_key())? else {
+        desktop::focus_existing_window(&title);
+        return Ok(());
+    };
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
-        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![project_hub_invoke])
@@ -108,9 +110,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 service: Mutex::new(Service::new(database)),
                 active: AtomicUsize::new(0),
                 root: paths.root.clone(),
+                _instance_guard: instance_guard,
             });
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Project Hub")
+                .title(&title)
                 .inner_size(1280.0, 900.0)
                 .min_inner_size(760.0, 620.0)
                 .data_directory(paths.cache_dir.clone())
@@ -124,6 +127,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.state::<Backend>().active.load(Ordering::SeqCst) > 0 {
                     api.prevent_close();
+                    desktop::show_busy_close_notice(window);
                 }
             }
         })

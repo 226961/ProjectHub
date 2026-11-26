@@ -55,3 +55,11 @@ it('without a Tauri runtime an obsolete API cannot silently report success',asyn
  expect(await host.projectHub.projects.list()).toMatchObject({ok:false,error:{code:'STORAGE_ERROR'}})
  expect(old).not.toHaveBeenCalled()
 })
+it('edge driver resolver respects explicit PROJECT_HUB_EDGE_DRIVER override',async()=>{
+ const helpersUrl=new URL('../scripts/lib/tauri-acceptance.mjs',import.meta.url).href
+ const {resolveEdgeDriver}=await import(helpersUrl)
+ const previous=process.env.PROJECT_HUB_EDGE_DRIVER
+ process.env.PROJECT_HUB_EDGE_DRIVER='D:/custom/msedgedriver.exe'
+ try{expect(await resolveEdgeDriver(process.cwd())).toBe(resolve('D:/custom/msedgedriver.exe'))}
+ finally{if(previous===undefined)delete process.env.PROJECT_HUB_EDGE_DRIVER;else process.env.PROJECT_HUB_EDGE_DRIVER=previous}
+})

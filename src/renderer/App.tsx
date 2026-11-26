@@ -63,6 +63,20 @@ function Workspace(){
   finally{if(sequence===latestRead.current&&!quiet)setLoading(false)}
  }
  useEffect(()=>{void load()},[])
+ // 切回客户端窗口时自动静默刷新列表与当前项目（编辑表单、打开检验舱或查看历史详情时不打断输入），
+ // 让本地 CLI 写入的记录在回到客户端后立即可见。
+ const autoRefreshRef=useRef({editing:false,loading:true,hasInspector:false,view:'overview' as View,projectId:''})
+ autoRefreshRef.current={editing:creating||!!editor,loading,hasInspector:!!inspector,view,projectId:detail?.project.id??''}
+ useEffect(()=>{
+  const onFocus=()=>{
+   if(document.visibilityState!=='visible')return
+   const state=autoRefreshRef.current
+   if(state.editing||state.loading||state.hasInspector||state.view==='data'||state.view==='system'||state.view==='history')return
+   void load(state.view==='overview'?undefined:state.projectId||undefined,true)
+  }
+  window.addEventListener('focus',onFocus)
+  return()=>window.removeEventListener('focus',onFocus)
+ },[])
  function openProject(id:string,attention?:ProjectTaskAttention,target?:ProjectOpenTarget){
   rememberScroll();setHistoryTarget(null);setHistoryAnchor(null);setInspector(null);if(!attention)setQueuedInspector(null);clearNotice()
   if(attention){
@@ -93,7 +107,7 @@ function Workspace(){
   const task=detail.tasks.find(item=>item.id===taskId)
   if(!task){showNotice('当前项目中未找到这项任务，请刷新后重试。');return}
   const phaseName=detail.phases.find(phase=>phase.id===task.phase_id)?.name??(task.phase_id?'阶段关联失效':'未分配阶段')
-  setEditor(null);setInspector({projectId:detail.project.id,taskId:task.id,title:task.title,phaseName,revision:task.revision,initialSection,initialPurpose,history:detail.history,onClose:closeInspector,restoreFocus:()=>focusRestore.current?.(),onChanged:async()=>{await load(detail.project.id,true,true)}})
+  setEditor(null);setInspector({projectId:detail.project.id,taskId:task.id,title:task.title,phaseName,revision:task.revision,initialSection,initialPurpose,history:detail.history,onClose:closeInspector,restoreFocus:()=>focusRestore.current?.(),onEditTask:()=>{setInspector(null);setEditor({kind:'task',item:task})},onChangeStatus:()=>{setInspector(null);setEditor({kind:'task-status',item:task})},onChanged:async()=>{await load(detail.project.id,true,true)}})
  }
  useEffect(()=>{
   if(!queuedInspector||loading||error||detailRequest.current!==latestRead.current||!detail||queuedInspector.projectId!==detail.project.id)return

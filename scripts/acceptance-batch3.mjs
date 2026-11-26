@@ -6,11 +6,12 @@ import {mkdir,mkdtemp,readFile,writeFile,access} from 'node:fs/promises'
 import {createServer} from 'node:net'
 import {dirname,resolve,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {resolveEdgeDriver, resolveTauriDriver} from './lib/tauri-acceptance.mjs'
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..')
 const exe=resolve(process.env.PROJECT_HUB_TAURI_EXE??join(root,'release/tauri-v1.0.0-candidate/ProjectHubTauri.exe'))
-const driverPath=join(root,'artifacts/tmp/tauri/tools/bin/tauri-driver.exe')
-const edge=resolve(join(root,'artifacts/tmp/tauri/tools/edge-153.0.4234.48/msedgedriver.exe'))
+const driverPath=await resolveTauriDriver(root)
+const edge=await resolveEdgeDriver(root)
 for(const p of [exe,driverPath,edge])await access(p)
 const parent=join(root,'artifacts/tmp/tauri/desktop')
 await mkdir(parent,{recursive:true})

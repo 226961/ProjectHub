@@ -18,11 +18,13 @@ export interface TaskInspectorProps {
  history?:HistoryEntry[]
  onClose:()=>void
  onChanged?:()=>Promise<void>
+ onEditTask?:()=>void
+ onChangeStatus?:()=>void
  restoreFocus?:()=>void
 }
 
 /** 右侧检验舱的宿主；具体表单和证据仍由 FlowPanel 负责，避免复制保存状态机。 */
-export function TaskInspector({projectId,taskId,title,phaseName,revision,readOnly=false,initialSection='requirements',initialPurpose, targetExecutionId,history=[],onClose,onChanged,restoreFocus}:TaskInspectorProps){
+export function TaskInspector({projectId,taskId,title,phaseName,revision,readOnly=false,initialSection='requirements',initialPurpose, targetExecutionId,history=[],onClose,onChanged,onEditTask,onChangeStatus,restoreFocus}:TaskInspectorProps){
  const closeRef=useRef<HTMLDivElement>(null)
  const closeAndRestore=()=>{onClose();requestAnimationFrame(()=>{if(restoreFocus)restoreFocus();else document.getElementById(`task-${taskId}`)?.focus({preventScroll:true})})}
  useEffect(()=>{closeRef.current?.focus({preventScroll:true})},[projectId,taskId])
@@ -39,7 +41,7 @@ export function TaskInspector({projectId,taskId,title,phaseName,revision,readOnl
    <div><h2>{title||'任务检验舱'}</h2><p>{[phaseName,revision===undefined?null:`修订 ${revision}`,readOnly?'历史只读':null].filter(Boolean).join(' · ')}</p></div>
   </header>
   <div className={s.inspectorBody}>
-   <FlowPanel key={`${projectId}:${taskId}:${readOnly?'readonly':''}:${initialSection}:${initialPurpose??''}:${targetExecutionId??''}`} projectId={projectId} taskId={taskId} onClose={closeAndRestore} onChanged={onChanged} initialSection={initialSection} initialPurpose={initialPurpose} history={history} targetExecutionId={targetExecutionId} readOnly={readOnly} closeLabel="关闭检验舱"/>
+   <FlowPanel key={`${projectId}:${taskId}:${readOnly?'readonly':''}:${initialSection}:${initialPurpose??''}:${targetExecutionId??''}`} projectId={projectId} taskId={taskId} onClose={closeAndRestore} onChanged={onChanged} onEditTask={onEditTask} onChangeStatus={onChangeStatus} initialSection={initialSection} initialPurpose={initialPurpose} history={history} targetExecutionId={targetExecutionId} readOnly={readOnly} closeLabel="关闭检验舱"/>
   </div>
  </>
  return <aside className={s.inspector} aria-label="任务检验舱">{content}</aside>

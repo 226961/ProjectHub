@@ -13,10 +13,10 @@
 ### 方式 A：使用已发布构建包（推荐）
 
 1. 若本仓库 GitHub Releases 已提供附件，下载对应版本的 Windows x64 构建包；尚无附件时请按下节从源码构建。
-2. 解压完整 `ProjectHub` 目录，保持其中 `release/` 结构。免安装包的配套入口指向 `release/tauri-v<版本>/ProjectHubTauri.exe`；源码仓库的旧本机正式入口仍是 `-ui7`，不要与分发包入口混用。
+2. 解压完整 `ProjectHub` 目录，保持其中 `release/` 结构。配套入口与源码仓库均统一指向 `release/tauri-v<版本>/ProjectHubTauri.exe`。
 3. 双击根目录的 `启动 ProjectHub.cmd`。脚本固定使用 `live` 数据模式，程序缺失时停止，不回退历史版本。
 
-正式分发包须带匹配版本目录的启动入口，普通用户不需要修改测试文件。维护者调整源码中的正式入口时，同步更新 `tests/tauri-launcher.test.ts` 的路径断言。
+正式分发包与源码升级命令 `npm run release:live` 都会生成匹配当前版本号目录的启动入口，不再依赖历史 `-ui7` 路径。
 
 **升级前先做一致性备份并退出程序；新版只更新程序和配套入口，保留原根目录下整个 `data/`。** 不要删除旧使用目录后重新解压；回退先确认数据库兼容性。详见 [免安装版升级与数据保留规则](docs/工程运行说明.md#8-免安装版升级与数据保留规则)。
 
@@ -38,8 +38,10 @@
 | `npm run typecheck` | 检查 `src/`、`tests/` 与配置 |
 | `npm test` | 运行 Vitest 前端与桥接测试 |
 | `npm run test:rust` | 运行 Rust 后端回归测试（使用锁文件） |
-| `npm run build` | 类型检查、Vite 与 Rust release 构建，输出候选程序 |
+| `npm run build` | 类型检查、Vite 与 Rust release 构建，输出候选桌面端及受控 CLI |
+| `npm run release:live` | 自动备份现行 live 库与旧程序，将候选程序切换为正式入口 |
 | `npm run package:portable` | 把已有候选整理为本地未发布的 Windows x64 ZIP，不含用户数据 |
+| `npm run cli -- <channel> [json]` | 通过受控 CLI 读写本地数据（封禁人工验收与整库恢复） |
 | `npm run dev` | 启动 Tauri 开发窗口 |
 | `npm run tauri:candidate` | 运行候选程序，使用独立候选数据目录 |
 

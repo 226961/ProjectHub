@@ -8,7 +8,7 @@ import {m1Scenario} from './smoke-m1.mjs'
 import {m2Scenario} from './smoke-m2.mjs'
 import {m3Scenario} from './smoke-m3.mjs'
 import {m4Scenario} from './smoke-m4.mjs'
-import {expectedSmokeSchemaVersion, fillLabelInPage} from './lib/tauri-acceptance.mjs'
+import {expectedSmokeSchemaVersion, fillLabelInPage, resolveEdgeDriver, resolveTauriDriver} from './lib/tauri-acceptance.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID, createHash } from 'node:crypto'
 import { spawn, execFile } from 'node:child_process'
@@ -50,8 +50,8 @@ const candidateVersion = b4 ? '0.2.0' : version
 const executable = resolve(process.env.PROJECT_HUB_TAURI_EXE ?? join(root, `release/tauri-v${candidateVersion}-candidate/ProjectHubTauri.exe`))
 const pathVersion = /(?:^|[\\/])tauri-v(\d+\.\d+\.\d+)(?:-candidate)?[\\/]/.exec(executable)?.[1]
 const expectedVersion = process.env.PROJECT_HUB_TAURI_EXPECTED_VERSION ?? pathVersion ?? (process.env.PROJECT_HUB_TAURI_EXE ? null : candidateVersion)
-const driverPath = join(tools, 'bin/tauri-driver.exe')
-const edgePath = resolve(process.env.PROJECT_HUB_EDGE_DRIVER ?? join(tools, 'edge-153.0.4234.48/msedgedriver.exe'))
+const driverPath = await resolveTauriDriver(root)
+const edgePath = await resolveEdgeDriver(root)
 for (const path of [executable, driverPath, edgePath]) await access(path)
 const parent = join(root, 'artifacts/tmp/tauri/desktop')
 await mkdir(parent, { recursive: true })

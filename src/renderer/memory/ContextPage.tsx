@@ -1,4 +1,4 @@
-import {useCallback,useMemo,useState} from 'react'
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import type {ContextDraft,ContextSnapshot,SessionIndex} from '../../shared/memory'
 import {FormPanel} from '../projects/FormPanel'
 import {RecordExports} from '../projects/TransferPanel'
@@ -65,7 +65,7 @@ export function ContextResume({projectId,overview,sessions,sessionLoading,sessio
  </section>
 }
 
-export function ContextPage({projectId,onUpdated,overview}:{projectId:string;onUpdated?:()=>Promise<void>;overview?:ContextOverview}){
+export function ContextPage({projectId,onUpdated,overview,refreshToken}:{projectId:string;onUpdated?:()=>Promise<void>;overview?:ContextOverview;refreshToken?:string|number}){
  const [form,setForm]=useState(idleForm),[selectedId,setSelectedId]=useState<string|null>(null),[savedId,setSavedId]=useState<string|null>(null),[dismissed,setDismissed]=useState(false),[message,setMessage]=useState('')
  const draftRead=useCallback(()=>window.projectHub.context.draft({project_id:projectId}),[projectId])
  const listRead=useCallback(()=>window.projectHub.context.list({project_id:projectId}),[projectId])
@@ -80,6 +80,16 @@ export function ContextPage({projectId,onUpdated,overview}:{projectId:string;onU
  const leave=useUnsavedChanges(form.dirty,form.busy)
  usePageNavigationBlock(form.dirty,form.busy)
  const formState=useCallback((dirty:boolean,busy:boolean)=>setForm({dirty,busy}),[])
+ // 同页上方记忆/问题/会话保存后 refreshToken 变化：在用户尚未勾选确认且空闲时自动同步停点与恢复草稿。
+ const lastToken=useRef(refreshToken)
+ useEffect(()=>{
+  if(refreshToken===undefined||refreshToken===lastToken.current)return
+  lastToken.current=refreshToken
+  if(form.dirty||form.busy)return
+  setSavedId(null);setDismissed(false)
+  sessions.reload()
+  draft.reload()
+ },[refreshToken,form.dirty,form.busy])
  function regenerate(){leave.request(()=>{setForm(idleForm);setSavedId(null);setDismissed(false);setMessage('');draft.reload()})}
  function cancel(){leave.request(()=>{setForm(idleForm);setDismissed(true)})}
  async function saved(id:string){

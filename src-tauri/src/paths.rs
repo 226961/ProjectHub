@@ -7,6 +7,7 @@ use std::{
 #[derive(Debug, Clone)]
 pub struct RuntimePaths {
     pub root: PathBuf,
+    pub profile: String,
     pub data_dir: PathBuf,
     pub cache_dir: PathBuf,
 }
@@ -92,6 +93,7 @@ impl RuntimePaths {
         }
         Ok(Self {
             root,
+            profile: profile.to_owned(),
             data_dir,
             cache_dir,
         })
@@ -144,6 +146,15 @@ impl RuntimePaths {
             Self::resolve(&root, &profile, data.as_deref())?,
             profile == "test",
         ))
+    }
+
+    /// 返回当前数据目录的稳定单实例锁标识（SHA-256 前 16 位十六进制），按根目录与运行模式独立隔离。
+    pub fn instance_lock_key(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let normalized = self.data_dir.to_string_lossy().to_ascii_lowercase();
+        let digest = Sha256::digest(normalized.as_bytes());
+        let hex: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+        format!("ProjectHubTauri.{}.{}", self.profile, hex)
     }
 }
 

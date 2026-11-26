@@ -67,7 +67,12 @@ import type {FlowDetail} from '../src/shared/lifecycle'
 const flow:FlowDetail={task:detail.tasks[0]!,snapshots:[],executions:[],verifications:[],acceptances:[]}
 it('result form starts with execution only and exposes an explicit registration purpose',()=>{
  const html=renderToStaticMarkup(<ResultForm flow={flow} onClose={()=>{}} onSaved={async()=>{}} />)
- expect(html).toContain('登记目的');expect(html).toContain('执行者');expect(html).not.toContain('本次登记实际验证');expect(html).not.toContain('本人现在作出人工验收决定')
+ expect(html).toContain('登记目的');expect(html).toContain('执行者');expect(html).toContain('读取当前 Git 提交');expect(html).not.toContain('本次登记实际验证');expect(html).not.toContain('本人现在作出人工验收决定')
+})
+it('accepted task result form exposes a direct shortcut to adjust task status when reopening is required',()=>{
+ const acceptedFlow:FlowDetail={...flow,task:{...detail.tasks[0]!,status:'ACCEPTED'}}
+ const html=renderToStaticMarkup(<ResultForm flow={acceptedFlow} initialPurpose="acceptance" onClose={()=>{}} onChangeStatus={()=>{}} onSaved={async()=>{}} />)
+ expect(html).toContain('人工验收决定（必选）')
 })
 it('verification-only entry does not manufacture a new execution when there is no valid target',()=>{
  const html=renderToStaticMarkup(<ResultForm flow={flow} initialPurpose="verification" onClose={()=>{}} onSaved={async()=>{}} />)

@@ -1,3 +1,4 @@
+pub mod cli;
 pub mod closeout;
 pub mod common;
 pub mod memory;

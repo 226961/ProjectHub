@@ -4,14 +4,32 @@ import {taskStatusLabels} from '../../shared/projects'
 import {FormPanel,TextField,unwrap,type ConflictComparison} from '../projects/FormPanel'
 import s from '../projects/workspace.module.css'
 export type RecordPurpose='execution'|'verification'|'acceptance'|'combined'
-type ResultFormProps={flow:FlowDetail;onClose:()=>void;onSaved:()=>Promise<void>;initialPurpose?:RecordPurpose;onStateChange?:(dirty:boolean,busy:boolean)=>void}
-export function ResultForm({flow:initialFlow,onClose,onSaved,onStateChange,initialPurpose='execution'}:ResultFormProps){
+type ResultFormProps={flow:FlowDetail;onClose:()=>void;onSaved:()=>Promise<void>;initialPurpose?:RecordPurpose;onStateChange?:(dirty:boolean,busy:boolean)=>void;onChangeStatus?:()=>void}
+export function ResultForm({flow:initialFlow,onClose,onSaved,onStateChange,initialPurpose='execution',onChangeStatus}:ResultFormProps){
  const [reviewedFlow,setReviewedFlow]=useState<FlowDetail|null>(null)
  const flow=reviewedFlow??initialFlow
  const [purpose,setPurpose]=useState<RecordPurpose>(initialPurpose)
  const eligible=flow.executions.filter(e=>e.id===flow.task.current_execution_id&&e.work_epoch===flow.task.work_epoch&&e.outcome==='SUCCESS')
  const key={project_id:flow.task.project_id,task_id:flow.task.id}
  const [executionId,setExecutionId]=useState(initialPurpose==='verification'||initialPurpose==='acceptance'?eligible[0]?.id??'':''),[actor,setActor]=useState(''),[outcome,setOutcome]=useState(''),[summary,setSummary]=useState(''),[state,setState]=useState(''),[snapshotId,setSnapshotId]=useState('')
+ const [gitStateBusy,setGitStateBusy]=useState(false),[gitStateHint,setGitStateHint]=useState('')
+ /** 从项目绑定的 Git 仓库只读获取当前分支/提交与工作区标记，填入“代码或文档状态”减少手抄。 */
+ async function fillGitState(){
+  if(gitStateBusy)return
+  setGitStateBusy(true);setGitStateHint('')
+  try{
+   const status=unwrap(await window.projectHub.data.git({project_id:key.project_id}))
+   if(status.kind==='OK'||status.kind==='DETACHED'){
+    const label=[status.branch??'detached',status.commit,status.dirty?'dirty':'clean'].filter(Boolean).join(' ')
+    setState(label)
+    setGitStateHint(`已填入当前仓库状态：${label}`)
+   }else{
+    setGitStateHint(status.message||'当前项目未绑定可用 Git 仓库，请手动填写。')
+   }
+  }catch(error){
+   setGitStateHint(error instanceof Error?error.message:String(error))
+  }finally{setGitStateBusy(false)}
+ }
  const [includeVerification,setHasVerification]=useState(false),[method,setMethod]=useState('MANUAL'),[scope,setScope]=useState(''),[command,setCommand]=useState(''),[verificationResult,setVerificationResult]=useState(''),[covers,setCovers]=useState(false),[notes,setNotes]=useState(''),[references,setReferences]=useState(''),[resolves,setResolves]=useState<string[]>([])
  const [includeAcceptance,setHasAcceptance]=useState(false),[decision,setDecision]=useState(''),[acceptanceNotes,setAcceptanceNotes]=useState('')
  const execution=eligible.find(e=>e.id===executionId)
@@ -58,14 +76,14 @@ export function ResultForm({flow:initialFlow,onClose,onSaved,onStateChange,initi
    <label>登记目的<select aria-label="登记目的" value={purpose} onChange={e=>changePurpose(e.target.value as RecordPurpose)}><option value="execution">登记执行结果</option><option value="verification">补充实际验证</option><option value="acceptance">作出人工验收</option><option value="combined">组合登记（一次提交）</option></select></label>
    <p className={s.muted}>只登记本次实际完成的事项。执行成功不等于验证通过或人工验收。</p>
    {acceptanceUnavailable&&<p role="alert" className={s.warning}>当前后端验收前置条件未满足，请先补充有效验证。快捷入口不自动确认验收。</p>}
-   {requiresReopen&&<p role="alert" className={s.warning}>此次登记会改变已验收状态。请保留必要草稿，先通过「调整任务状态」明确重开并填写原因，再登记新一轮结果。</p>}
+   {requiresReopen&&<div role="alert" className={s.warning}><span>此次登记会改变已验收状态。请保留必要草稿，先通过「调整任务状态」明确重开并填写原因，再登记新一轮结果。</span>{onChangeStatus&&<button type="button" className={s.secondary} onClick={onChangeStatus}>去调整任务状态</button>}</div>}
    {unsubmitted&&<p role="alert" className={s.warning}>其他登记目的中仍有未保存输入。本次提交不会包含它们：请返回对应目的清空输入，或选择组合登记并勾选相关事项一起保存。</p>}
    {reviewedFlow&&<p role="status" className={s.notice}>草稿已保留。当前参考：修订 {flow.task.revision} · 第 {flow.task.work_epoch} 轮 · {taskStatusLabels[flow.task.status]}。复核内容后再保存。</p>}
    {missingTarget&&<p role="status" className={s.warning}>{executionId?'原执行不再是当前有效执行，草稿未转移。请重新选择并核对验证或验收内容。':eligible.length?'请选择本次登记实际针对的执行。':'暂无当前轮次的有效成功执行，请先登记成功执行结果；旧轮次记录仍可在历史中查看。'}</p>}
    {staleSnapshot&&<p role="status" className={s.warning}>原交接快照已不可用，请重新选择或改为不关联交接快照。</p>}
    {staleResolves.length>0&&<div className={s.warning}><p>部分选择的失败记录已解决或不再属于本次执行，请核对后解除过期选择。</p><button type="button" onClick={()=>setResolves(resolves.filter(id=>!staleResolves.includes(id)))}>解除过期的失败记录选择</button></div>}
    {purpose!=='execution'&&<label>执行记录<select aria-label="执行记录" value={executionId} onChange={e=>{setExecutionId(e.target.value);setResolves([])}}><option value="">{purpose==='combined'?'登记一次新执行':'请选择有效成功执行'}</option>{missingTarget&&executionId&&<option value={executionId} disabled>原执行已不可用 · {executionId.slice(0,8)}</option>}{eligible.map(e=><option key={e.id} value={e.id}>{e.actor} · {executionOutcomeLabels[e.outcome]} · {e.summary.slice(0,30)} · 第{e.work_epoch}轮</option>)}</select></label>}
-   {newExecution?<><TextField label="执行者或工具（必填）" value={actor} onChange={setActor} required maxLength={200}/><label>执行结果（必选）<select aria-label="执行结果（必选）" required value={outcome} onChange={e=>setOutcome(e.target.value)}><option value="">请选择实际结果</option><option value="SUCCESS">成功</option><option value="FAILED">失败</option><option value="INTERRUPTED">中断</option></select></label><TextField label="结果摘要（必填）" value={summary} onChange={setSummary} required multiline maxLength={20000}/><TextField label="代码或文档状态（必填）" value={state} onChange={setState} required maxLength={5000}/><label>使用的交接快照<select aria-label="使用的交接快照" value={snapshotId} onChange={e=>setSnapshotId(e.target.value)}><option value="">未记录交接内容</option>{staleSnapshot&&<option value={snapshotId} disabled>原快照已不可用</option>}{flow.snapshots.map(s=><option key={s.id} value={s.id}>{s.id.slice(0,8)} · {s.created_at}</option>)}</select></label></>:<p className={s.muted}>所针对状态：{execution?.state}。只允许当前轮次、当前成功执行推进状态。</p>}
+   {newExecution?<><TextField label="执行者或工具（必填）" value={actor} onChange={setActor} required maxLength={200}/><label>执行结果（必选）<select aria-label="执行结果（必选）" required value={outcome} onChange={e=>setOutcome(e.target.value)}><option value="">请选择实际结果</option><option value="SUCCESS">成功</option><option value="FAILED">失败</option><option value="INTERRUPTED">中断</option></select></label><TextField label="结果摘要（必填）" value={summary} onChange={setSummary} required multiline maxLength={20000}/><TextField label="代码或文档状态（必填）" value={state} onChange={setState} required maxLength={5000}/><div className={s.actions}><button type="button" className={s.secondary} disabled={gitStateBusy} onClick={()=>void fillGitState()}>{gitStateBusy?'正在读取仓库状态…':'读取当前 Git 提交'}</button>{gitStateHint&&<span className={s.muted}>{gitStateHint}</span>}</div><label>使用的交接快照<select aria-label="使用的交接快照" value={snapshotId} onChange={e=>setSnapshotId(e.target.value)}><option value="">未记录交接内容</option>{staleSnapshot&&<option value={snapshotId} disabled>原快照已不可用</option>}{flow.snapshots.map(s=><option key={s.id} value={s.id}>{s.id.slice(0,8)} · {s.created_at}</option>)}</select></label></>:<p className={s.muted}>所针对状态：{execution?.state}。只允许当前轮次、当前成功执行推进状态。</p>}
    {purpose==='combined'&&<label className={s.check}><input type="checkbox" checked={hasVerification} onChange={e=>setHasVerification(e.target.checked)}/>本次登记实际验证</label>}
    {hasVerification&&<><label>验证方式<select aria-label="验证方式" value={method} onChange={e=>setMethod(e.target.value)}><option value="MANUAL">人工检查</option><option value="TEST">测试</option><option value="BUILD">构建</option></select></label><TextField label="验证范围（必填）" value={scope} onChange={setScope} required multiline maxLength={5000}/><TextField label="实际命令（可选）" value={command} onChange={setCommand} maxLength={5000}/><label>验证结论（必选）<select aria-label="验证结论（必选）" value={verificationResult} onChange={e=>setVerificationResult(e.target.value)} required><option value="">请选择实际结论</option><option value="PASS">通过</option><option value="FAIL">失败</option></select></label><label className={s.check}><input type="checkbox" checked={covers} onChange={e=>setCovers(e.target.checked)}/>此验证覆盖本次任务的全部验收范围</label><TextField label="实际观察与验证说明（必填）" value={notes} onChange={setNotes} required multiline maxLength={10000}/><TextField label="证据引用（可选，不复制外部文件）" value={references} onChange={setReferences} multiline maxLength={10000}/>{openFailures.map(v=><label className={s.check} key={v.id}><input type="checkbox" checked={resolves.includes(v.id)} onChange={e=>setResolves(e.target.checked?[...resolves,v.id]:resolves.filter(id=>id!==v.id))}/>本次复核解决失败：{v.scope}</label>)}</>}
    {purpose==='combined'&&<label className={s.check}><input type="checkbox" checked={hasAcceptance} onChange={e=>setHasAcceptance(e.target.checked)}/>本人现在作出人工验收决定</label>}

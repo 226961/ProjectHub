@@ -35,6 +35,7 @@ export function ProjectView({detail,readAt,onEdit:edit,onRefresh:refresh,onUpdat
  const [requirementFilter,setRequirementFilter]=useViewState(p.id+'.requirements','ALL')
  const [issueTarget,setIssueTarget]=useState<{id:string}|null>(null)
  const [memoryEdit,setMemoryEdit]=useState<{edit:true}|null>(null)
+ const [memorySyncTick,setMemorySyncTick]=useState(0)
  const [taskTarget,setTaskTarget]=useState<{id:string}|null>(null),[requirementTarget,setRequirementTarget]=useState<{id:string}|null>(null)
  const [locationError,setLocationError]=useState('')
  const current=phases.find(x=>x.id===p.current_phase_id),focus=tasks.find(x=>x.id===p.focus_task_id)
@@ -186,8 +187,8 @@ export function ProjectView({detail,readAt,onEdit:edit,onRefresh:refresh,onUpdat
   {section==='handoff'&&<section className={s.section} aria-label="项目交接卡"><h2>选择本次交接的任务</h2><p className={s.muted}>先选择任务，再查看或保存不可变快照；返回列表不会冒充保存。</p>{!tasks.length&&<p>还没有任务，请先在阶段与任务中创建。</p>}{tasks.map(t=><article className={s.phase} key={t.id}><div className={s.phaseBody}><strong>{t.title}</strong><p className={s.muted}>{taskStatusLabels[t.status]}</p></div><button onClick={()=>onEdit({kind:'flow',item:t,section:'requirements'})}>打开交接与结果</button></article>)}</section>}
   {section==='decisions'&&<DecisionsPanel projectId={p.id} tasks={tasks} onEdit={item=>onEdit({kind:'decision',item})}/>}
   {section==='memory'&&<>
-   <MemoryPage key={p.id} detail={detail} revealIssue={issueTarget} editMemory={memoryEdit} onEditMemoryOpened={()=>setMemoryEdit(null)} onUpdated={onUpdated}/>
-   <ContextPage key={p.id+':context'} projectId={p.id} onUpdated={onUpdated} overview={{phaseName:current?.name,nextStep:detail.action_summary.memory?.next_step,focusTitle:focus?.title,onOpenFocus:focus?()=>onEdit({kind:'flow',item:focus,section:'requirements'}):undefined}}/>
+   <MemoryPage key={p.id} detail={detail} revealIssue={issueTarget} editMemory={memoryEdit} onEditMemoryOpened={()=>setMemoryEdit(null)} onUpdated={async()=>{await onUpdated?.();setMemorySyncTick(value=>value+1)}}/>
+   <ContextPage key={p.id+':context'} projectId={p.id} refreshToken={`${p.revision}:${p.updated_at}:${memorySyncTick}`} onUpdated={onUpdated} overview={{phaseName:current?.name,nextStep:detail.action_summary.memory?.next_step,focusTitle:focus?.title,onOpenFocus:focus?()=>onEdit({kind:'flow',item:focus,section:'requirements'}):undefined}}/>
   </>}
   {section==='resources'&&<><section className={s.section} aria-label="项目资料"><div className={s.titleRow}><h2>项目资料</h2><div className={s.actions}><button className={s.secondary} onClick={()=>onEdit({kind:'project'})}>编辑项目</button><button className={s.link} onClick={()=>onEdit({kind:'project-status'})}>调整项目状态</button></div></div><dl className={s.detailFacts}>{[['项目目标',p.goal],['本地路径',p.directory],['当前版本',p.version],['技术栈',p.tech_stack],['标签',p.tags.join(' · ')],['优先级',priorityLabel(p.priority)]].map(([label,value])=><div key={label}><dt>{label}</dt><dd className={s.pre}>{value||'未设置'}</dd></div>)}</dl></section><GitPanel detail={detail} onRefresh={onRefresh}/><CloseoutPanel detail={detail} onStatus={()=>onEdit({kind:'project-status'})} onUpdated={onUpdated}/><TransferPanel project={p.id} onUpdated={onUpdated}/><details className={s.section} aria-label="操作历史"><summary>项目操作历史（最近 100 条）</summary><p className={s.muted}>这是项目操作记录，不是 Git 提交历史；仅展示当前项目最近 100 条记录。</p><ol className={s.history}>{history.map(h=><li key={h.id}><HistoryRecord entry={h} context={detail}/></li>)}</ol></details></>}
  </>
