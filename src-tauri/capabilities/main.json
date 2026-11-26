@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-business-only",
+  "description": "Only the trusted local main window may call the fixed business dispatcher.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": ["allow-project-hub-invoke"]
+}

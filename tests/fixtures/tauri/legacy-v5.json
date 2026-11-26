@@ -1,0 +1,635 @@
+{
+  "replay": [
+    {
+      "channel": "projects:save",
+      "input": {
+        "request_id": "f8ec8fd1-9585-44a2-8452-050732360e03",
+        "data": {
+          "name": "  旧版迁移项目🙂 ",
+          "tags": [
+            "中文",
+            "迁移"
+          ]
+        }
+      },
+      "expected": {
+        "id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8"
+      }
+    },
+    {
+      "channel": "projects:save-phase",
+      "input": {
+        "request_id": "95b0dd0d-e428-4e53-a098-a1d6e27192de",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "data": {
+          "name": "阶段 A"
+        }
+      },
+      "expected": {
+        "id": "d109bf03-dc24-4577-8b1a-ea5392652170"
+      }
+    },
+    {
+      "channel": "projects:save-task",
+      "input": {
+        "request_id": "d4f37fa5-fb30-4a51-bcf4-c7ee5eb46ebf",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "data": {
+          "title": "任务🙂",
+          "phase_id": "d109bf03-dc24-4577-8b1a-ea5392652170",
+          "scope": "原始范围",
+          "acceptance": "人工确认"
+        }
+      },
+      "expected": {
+        "id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74"
+      }
+    },
+    {
+      "channel": "projects:mainline",
+      "input": {
+        "request_id": "bbfd67de-da09-4efe-aec9-649f4e8c6d42",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "expected_revision": 3,
+        "phase_id": "d109bf03-dc24-4577-8b1a-ea5392652170",
+        "task_id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74",
+        "reason": "旧版主线"
+      },
+      "expected": {
+        "id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8"
+      }
+    },
+    {
+      "channel": "projects:task-transition",
+      "input": {
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "task_id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74",
+        "request_id": "33bd0420-0dcd-415e-b051-bca68facb711",
+        "expected_revision": 1,
+        "status": "IN_PROGRESS"
+      },
+      "expected": {
+        "id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74"
+      }
+    },
+    {
+      "channel": "flow:snapshot-save",
+      "input": {
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "task_id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74",
+        "request_id": "ef36adf4-2141-4fde-a868-44dd4893aa78",
+        "expected_revision": 2,
+        "body": "  # 不可变正文🙂\n保留原始空白。\n"
+      },
+      "expected": {
+        "id": "a7c74a68-f7e3-406b-9a70-4ec4022bf7e1"
+      }
+    },
+    {
+      "channel": "flow:record",
+      "input": {
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "task_id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74",
+        "request_id": "fd7e91a3-7488-4048-9896-816580805538",
+        "expected_revision": 2,
+        "execution": {
+          "actor": "人工",
+          "outcome": "SUCCESS",
+          "summary": "实现完毕",
+          "state": "commit-v4",
+          "snapshot_id": "a7c74a68-f7e3-406b-9a70-4ec4022bf7e1"
+        },
+        "verification": {
+          "method": "MANUAL",
+          "scope": "全文",
+          "state": "commit-v4",
+          "passed": true,
+          "covers_scope": true,
+          "notes": "人工验证"
+        },
+        "acceptance": {
+          "passed": true,
+          "notes": "用户验收"
+        }
+      },
+      "expected": {
+        "id": "6373e907-6746-49b5-bda3-caecca44ebff"
+      }
+    },
+    {
+      "channel": "requirements:save",
+      "input": {
+        "request_id": "d0f332d5-95e8-42bd-999a-5ab4ab2013fb",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "data": {
+          "title": "旧需求"
+        }
+      },
+      "expected": {
+        "id": "93d51342-7e58-4a0c-8189-03804c2c4c70"
+      }
+    },
+    {
+      "channel": "requirements:convert",
+      "input": {
+        "request_id": "f1bf6220-a919-47e9-b768-d37df374ba3c",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "requirement_id": "93d51342-7e58-4a0c-8189-03804c2c4c70",
+        "expected_revision": 1,
+        "data": {
+          "title": "转成任务"
+        }
+      },
+      "expected": {
+        "id": "82e72650-2444-484d-afdf-e65cd0f2acb6"
+      }
+    },
+    {
+      "channel": "decisions:save",
+      "input": {
+        "request_id": "670c4725-a482-4f9f-bb6c-94c7fa4d5b49",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "data": {
+          "title": "保留 SQLite",
+          "conclusion": "本地持久化",
+          "rationale": "简单可维护",
+          "task_id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74"
+        }
+      },
+      "expected": {
+        "id": "b418e85a-7914-4892-bdab-c267c9792c14"
+      }
+    },
+    {
+      "channel": "decisions:save",
+      "input": {
+        "request_id": "a9f4d965-d624-47c9-be91-df2ea889a715",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "id": "b418e85a-7914-4892-bdab-c267c9792c14",
+        "expected_revision": 1,
+        "data": {
+          "title": "保留 SQLite",
+          "conclusion": "使用一致性备份",
+          "rationale": "保障恢复",
+          "task_id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74",
+          "impact": "新增恢复流程"
+        }
+      },
+      "expected": {
+        "id": "b418e85a-7914-4892-bdab-c267c9792c14"
+      }
+    }
+  ],
+  "tables": {
+    "acceptances": [
+      {
+        "__rowid": 1,
+        "id": "42535eaa-12b2-45c9-814f-7f5176e4d879",
+        "execution_id": "6373e907-6746-49b5-bda3-caecca44ebff",
+        "passed": 1,
+        "notes": "用户验收",
+        "verification_ids": "[\"bd4df79e-c851-4fb2-b0e9-60fe0fe64b4b\"]",
+        "created_at": "2026-11-10T12:30:08.720Z"
+      }
+    ],
+    "activity_logs": [
+      {
+        "__rowid": 1,
+        "id": "607146b6-071d-45df-8002-fcc04dd473ab",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "entity_type": "project",
+        "entity_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "action": "project.created",
+        "before_json": null,
+        "after_json": "{\"id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"name\":\"旧版迁移项目🙂\",\"directory\":null,\"goal\":\"\",\"tech_stack\":\"\",\"version\":\"\",\"tags\":[\"中文\",\"迁移\"],\"priority\":1,\"status\":\"ACTIVE\",\"current_phase_id\":null,\"focus_task_id\":null,\"revision\":1,\"created_at\":\"2026-11-10T12:30:08.699Z\",\"updated_at\":\"2026-11-10T12:30:08.699Z\"}",
+        "reason": "",
+        "request_id": "f8ec8fd1-9585-44a2-8452-050732360e03",
+        "created_at": "2026-11-10T12:30:08.702Z"
+      },
+      {
+        "__rowid": 2,
+        "id": "0f7f3d68-d7ec-4ed4-bd45-6a4405ad0225",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "entity_type": "phase",
+        "entity_id": "d109bf03-dc24-4577-8b1a-ea5392652170",
+        "action": "phase.created",
+        "before_json": null,
+        "after_json": "{\"id\":\"d109bf03-dc24-4577-8b1a-ea5392652170\",\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"name\":\"阶段 A\",\"goal\":\"\",\"position\":0,\"revision\":1,\"created_at\":\"2026-11-10T12:30:08.704Z\",\"updated_at\":\"2026-11-10T12:30:08.704Z\"}",
+        "reason": "",
+        "request_id": "95b0dd0d-e428-4e53-a098-a1d6e27192de",
+        "created_at": "2026-11-10T12:30:08.704Z"
+      },
+      {
+        "__rowid": 3,
+        "id": "96751fb3-36c6-45c6-865e-2760537d93f8",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "entity_type": "task",
+        "entity_id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74",
+        "action": "task.created",
+        "before_json": null,
+        "after_json": "{\"id\":\"bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74\",\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"phase_id\":\"d109bf03-dc24-4577-8b1a-ea5392652170\",\"title\":\"任务🙂\",\"description\":\"\",\"scope\":\"原始范围\",\"non_goals\":\"\",\"acceptance\":\"人工确认\",\"priority\":1,\"status\":\"PLANNED\",\"block_reason\":\"\",\"resume_status\":null,\"revision\":1,\"created_at\":\"2026-11-10T12:30:08.706Z\",\"updated_at\":\"2026-11-10T12:30:08.706Z\",\"work_epoch\":1,\"current_execution_id\":null}",
+        "reason": "",
+        "request_id": "d4f37fa5-fb30-4a51-bcf4-c7ee5eb46ebf",
+        "created_at": "2026-11-10T12:30:08.707Z"
+      },
+      {
+        "__rowid": 4,
+        "id": "baf56a44-f424-4137-9c0b-41990c5908d5",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "entity_type": "project",
+        "entity_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "action": "mainline.changed",
+        "before_json": "{\"phase_id\":null,\"task_id\":null}",
+        "after_json": "{\"phase_id\":\"d109bf03-dc24-4577-8b1a-ea5392652170\",\"task_id\":\"bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74\"}",
+        "reason": "旧版主线",
+        "request_id": "bbfd67de-da09-4efe-aec9-649f4e8c6d42",
+        "created_at": "2026-11-10T12:30:08.710Z"
+      },
+      {
+        "__rowid": 5,
+        "id": "343e0a23-26c5-4737-a2a6-6d6f34bac904",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "entity_type": "task",
+        "entity_id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74",
+        "action": "task.status",
+        "before_json": "{\"status\":\"PLANNED\",\"block_reason\":\"\"}",
+        "after_json": "{\"status\":\"IN_PROGRESS\",\"block_reason\":\"\"}",
+        "reason": "",
+        "request_id": "33bd0420-0dcd-415e-b051-bca68facb711",
+        "created_at": "2026-11-10T12:30:08.713Z"
+      },
+      {
+        "__rowid": 6,
+        "id": "fedd40d5-9d5a-4fa4-8147-56e03a2fc850",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "entity_type": "task",
+        "entity_id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74",
+        "action": "snapshot.saved",
+        "before_json": null,
+        "after_json": "{\"snapshot_id\":\"a7c74a68-f7e3-406b-9a70-4ec4022bf7e1\"}",
+        "reason": "",
+        "request_id": "ef36adf4-2141-4fde-a868-44dd4893aa78",
+        "created_at": "2026-11-10T12:30:08.715Z"
+      },
+      {
+        "__rowid": 7,
+        "id": "0dcddb1d-072b-46b5-8f55-13c55d4fa446",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "entity_type": "project",
+        "entity_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "action": "mainline.cleared",
+        "before_json": "{\"phase_id\":\"d109bf03-dc24-4577-8b1a-ea5392652170\",\"task_id\":\"bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74\"}",
+        "after_json": "{\"phase_id\":\"d109bf03-dc24-4577-8b1a-ea5392652170\",\"task_id\":null}",
+        "reason": "该执行已获人工验收",
+        "request_id": "fd7e91a3-7488-4048-9896-816580805538",
+        "created_at": "2026-11-10T12:30:08.720Z"
+      },
+      {
+        "__rowid": 8,
+        "id": "252ea036-2939-4a94-9363-62e9eadb6098",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "entity_type": "task",
+        "entity_id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74",
+        "action": "execution.recorded",
+        "before_json": "{\"status\":\"IN_PROGRESS\"}",
+        "after_json": "{\"execution_id\":\"6373e907-6746-49b5-bda3-caecca44ebff\",\"verification_id\":\"bd4df79e-c851-4fb2-b0e9-60fe0fe64b4b\",\"status\":\"ACCEPTED\",\"acceptance\":true}",
+        "reason": "",
+        "request_id": "fd7e91a3-7488-4048-9896-816580805538",
+        "created_at": "2026-11-10T12:30:08.721Z"
+      },
+      {
+        "__rowid": 9,
+        "id": "953043f1-ef72-4bb8-b1ab-62abe41ae724",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "entity_type": "requirement",
+        "entity_id": "93d51342-7e58-4a0c-8189-03804c2c4c70",
+        "action": "requirement.created",
+        "before_json": null,
+        "after_json": "{\"id\":\"93d51342-7e58-4a0c-8189-03804c2c4c70\",\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"title\":\"旧需求\",\"description\":\"\",\"category\":\"\",\"priority\":1,\"status\":\"NEW\",\"converted_task_id\":null,\"revision\":1,\"created_at\":\"2026-11-10T12:30:08.722Z\",\"updated_at\":\"2026-11-10T12:30:08.722Z\"}",
+        "reason": "",
+        "request_id": "d0f332d5-95e8-42bd-999a-5ab4ab2013fb",
+        "created_at": "2026-11-10T12:30:08.723Z"
+      },
+      {
+        "__rowid": 10,
+        "id": "448d3771-d0de-4942-9ca0-6cca67c9862b",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "entity_type": "task",
+        "entity_id": "82e72650-2444-484d-afdf-e65cd0f2acb6",
+        "action": "task.created",
+        "before_json": null,
+        "after_json": "{\"id\":\"82e72650-2444-484d-afdf-e65cd0f2acb6\",\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"phase_id\":null,\"title\":\"转成任务\",\"description\":\"\",\"scope\":\"\",\"non_goals\":\"\",\"acceptance\":\"\",\"priority\":1,\"status\":\"PLANNED\",\"block_reason\":\"\",\"resume_status\":null,\"revision\":1,\"created_at\":\"2026-11-10T12:30:08.724Z\",\"updated_at\":\"2026-11-10T12:30:08.724Z\",\"work_epoch\":1,\"current_execution_id\":null}",
+        "reason": "",
+        "request_id": "f1bf6220-a919-47e9-b768-d37df374ba3c",
+        "created_at": "2026-11-10T12:30:08.724Z"
+      },
+      {
+        "__rowid": 11,
+        "id": "b6029fbd-987b-41fd-a847-e72de603e489",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "entity_type": "requirement",
+        "entity_id": "93d51342-7e58-4a0c-8189-03804c2c4c70",
+        "action": "requirement.converted",
+        "before_json": "{\"id\":\"93d51342-7e58-4a0c-8189-03804c2c4c70\",\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"title\":\"旧需求\",\"description\":\"\",\"category\":\"\",\"priority\":1,\"status\":\"NEW\",\"converted_task_id\":null,\"revision\":1,\"created_at\":\"2026-11-10T12:30:08.722Z\",\"updated_at\":\"2026-11-10T12:30:08.722Z\"}",
+        "after_json": "{\"id\":\"93d51342-7e58-4a0c-8189-03804c2c4c70\",\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"title\":\"旧需求\",\"description\":\"\",\"category\":\"\",\"priority\":1,\"status\":\"CONVERTED\",\"converted_task_id\":\"82e72650-2444-484d-afdf-e65cd0f2acb6\",\"revision\":2,\"created_at\":\"2026-11-10T12:30:08.722Z\",\"updated_at\":\"2026-11-10T12:30:08.724Z\"}",
+        "reason": "",
+        "request_id": "f1bf6220-a919-47e9-b768-d37df374ba3c",
+        "created_at": "2026-11-10T12:30:08.724Z"
+      },
+      {
+        "__rowid": 12,
+        "id": "8396cb4f-3a82-45e2-b7f0-69fe09e761ab",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "entity_type": "decision",
+        "entity_id": "b418e85a-7914-4892-bdab-c267c9792c14",
+        "action": "decision.created",
+        "before_json": null,
+        "after_json": "{\"title\":\"保留 SQLite\",\"conclusion\":\"本地持久化\",\"rationale\":\"简单可维护\",\"task_id\":\"bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74\",\"alternatives\":\"\",\"impact\":\"\",\"id\":\"b418e85a-7914-4892-bdab-c267c9792c14\",\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"revision\":1,\"created_at\":\"2026-11-10T12:30:08.795Z\",\"updated_at\":\"2026-11-10T12:30:08.795Z\"}",
+        "reason": "",
+        "request_id": "670c4725-a482-4f9f-bb6c-94c7fa4d5b49",
+        "created_at": "2026-11-10T12:30:08.796Z"
+      },
+      {
+        "__rowid": 13,
+        "id": "b6298af0-0917-41f5-9b62-f2e7c7c5eee5",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "entity_type": "decision",
+        "entity_id": "b418e85a-7914-4892-bdab-c267c9792c14",
+        "action": "decision.updated",
+        "before_json": "{\"id\":\"b418e85a-7914-4892-bdab-c267c9792c14\",\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"task_id\":\"bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74\",\"title\":\"保留 SQLite\",\"conclusion\":\"本地持久化\",\"rationale\":\"简单可维护\",\"alternatives\":\"\",\"impact\":\"\",\"revision\":1,\"created_at\":\"2026-11-10T12:30:08.795Z\",\"updated_at\":\"2026-11-10T12:30:08.795Z\"}",
+        "after_json": "{\"title\":\"保留 SQLite\",\"conclusion\":\"使用一致性备份\",\"rationale\":\"保障恢复\",\"task_id\":\"bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74\",\"alternatives\":\"\",\"impact\":\"新增恢复流程\",\"id\":\"b418e85a-7914-4892-bdab-c267c9792c14\",\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"revision\":2,\"created_at\":\"2026-11-10T12:30:08.795Z\",\"updated_at\":\"2026-11-10T12:30:08.798Z\"}",
+        "reason": "",
+        "request_id": "a9f4d965-d624-47c9-be91-df2ea889a715",
+        "created_at": "2026-11-10T12:30:08.798Z"
+      }
+    ],
+    "app_settings": [],
+    "decision_revisions": [
+      {
+        "__rowid": 1,
+        "decision_id": "b418e85a-7914-4892-bdab-c267c9792c14",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "task_id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74",
+        "title": "保留 SQLite",
+        "conclusion": "本地持久化",
+        "rationale": "简单可维护",
+        "alternatives": "",
+        "impact": "",
+        "revision": 1,
+        "created_at": "2026-11-10T12:30:08.795Z"
+      },
+      {
+        "__rowid": 2,
+        "decision_id": "b418e85a-7914-4892-bdab-c267c9792c14",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "task_id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74",
+        "title": "保留 SQLite",
+        "conclusion": "使用一致性备份",
+        "rationale": "保障恢复",
+        "alternatives": "",
+        "impact": "新增恢复流程",
+        "revision": 2,
+        "created_at": "2026-11-10T12:30:08.798Z"
+      }
+    ],
+    "decisions": [
+      {
+        "__rowid": 1,
+        "id": "b418e85a-7914-4892-bdab-c267c9792c14",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "task_id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74",
+        "title": "保留 SQLite",
+        "conclusion": "使用一致性备份",
+        "rationale": "保障恢复",
+        "alternatives": "",
+        "impact": "新增恢复流程",
+        "revision": 2,
+        "created_at": "2026-11-10T12:30:08.795Z",
+        "updated_at": "2026-11-10T12:30:08.798Z"
+      }
+    ],
+    "executions": [
+      {
+        "__rowid": 1,
+        "id": "6373e907-6746-49b5-bda3-caecca44ebff",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "task_id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74",
+        "work_epoch": 2,
+        "actor": "人工",
+        "outcome": "SUCCESS",
+        "summary": "实现完毕",
+        "state": "commit-v4",
+        "snapshot_id": "a7c74a68-f7e3-406b-9a70-4ec4022bf7e1",
+        "created_at": "2026-11-10T12:30:08.719Z"
+      }
+    ],
+    "handoff_snapshots": [
+      {
+        "__rowid": 1,
+        "id": "a7c74a68-f7e3-406b-9a70-4ec4022bf7e1",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "task_id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74",
+        "template_version": "A-v1",
+        "body": "  # 不可变正文🙂\n保留原始空白。\n",
+        "created_at": "2026-11-10T12:30:08.715Z"
+      }
+    ],
+    "mutation_requests": [
+      {
+        "__rowid": 1,
+        "request_id": "f8ec8fd1-9585-44a2-8452-050732360e03",
+        "operation": "project.save",
+        "payload": "{\"request_id\":\"f8ec8fd1-9585-44a2-8452-050732360e03\",\"id\":null,\"expected_revision\":null,\"data\":{\"name\":\"旧版迁移项目🙂\",\"directory\":null,\"goal\":\"\",\"tech_stack\":\"\",\"version\":\"\",\"tags\":[\"中文\",\"迁移\"],\"priority\":1}}",
+        "result": "{\"id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\"}",
+        "created_at": "2026-11-10T12:30:08.702Z"
+      },
+      {
+        "__rowid": 2,
+        "request_id": "95b0dd0d-e428-4e53-a098-a1d6e27192de",
+        "operation": "phase.save",
+        "payload": "{\"request_id\":\"95b0dd0d-e428-4e53-a098-a1d6e27192de\",\"id\":null,\"expected_revision\":null,\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"data\":{\"name\":\"阶段 A\",\"goal\":\"\",\"position\":0},\"reason\":\"\"}",
+        "result": "{\"id\":\"d109bf03-dc24-4577-8b1a-ea5392652170\"}",
+        "created_at": "2026-11-10T12:30:08.704Z"
+      },
+      {
+        "__rowid": 3,
+        "request_id": "d4f37fa5-fb30-4a51-bcf4-c7ee5eb46ebf",
+        "operation": "task.save",
+        "payload": "{\"request_id\":\"d4f37fa5-fb30-4a51-bcf4-c7ee5eb46ebf\",\"id\":null,\"expected_revision\":null,\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"data\":{\"title\":\"任务🙂\",\"description\":\"\",\"scope\":\"原始范围\",\"non_goals\":\"\",\"acceptance\":\"人工确认\",\"phase_id\":\"d109bf03-dc24-4577-8b1a-ea5392652170\",\"priority\":1},\"reason\":\"\"}",
+        "result": "{\"id\":\"bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74\"}",
+        "created_at": "2026-11-10T12:30:08.707Z"
+      },
+      {
+        "__rowid": 4,
+        "request_id": "bbfd67de-da09-4efe-aec9-649f4e8c6d42",
+        "operation": "project.mainline",
+        "payload": "{\"request_id\":\"bbfd67de-da09-4efe-aec9-649f4e8c6d42\",\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"expected_revision\":3,\"phase_id\":\"d109bf03-dc24-4577-8b1a-ea5392652170\",\"task_id\":\"bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74\",\"reason\":\"旧版主线\"}",
+        "result": "{\"id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\"}",
+        "created_at": "2026-11-10T12:30:08.710Z"
+      },
+      {
+        "__rowid": 5,
+        "request_id": "33bd0420-0dcd-415e-b051-bca68facb711",
+        "operation": "task.transition",
+        "payload": "{\"request_id\":\"33bd0420-0dcd-415e-b051-bca68facb711\",\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"expected_revision\":1,\"task_id\":\"bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74\",\"status\":\"IN_PROGRESS\",\"reason\":\"\"}",
+        "result": "{\"id\":\"bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74\"}",
+        "created_at": "2026-11-10T12:30:08.713Z"
+      },
+      {
+        "__rowid": 6,
+        "request_id": "ef36adf4-2141-4fde-a868-44dd4893aa78",
+        "operation": "snapshot.save",
+        "payload": "{\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"task_id\":\"bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74\",\"request_id\":\"ef36adf4-2141-4fde-a868-44dd4893aa78\",\"expected_revision\":2,\"body\":\"  # 不可变正文🙂\\n保留原始空白。\\n\"}",
+        "result": "{\"id\":\"a7c74a68-f7e3-406b-9a70-4ec4022bf7e1\"}",
+        "created_at": "2026-11-10T12:30:08.715Z"
+      },
+      {
+        "__rowid": 7,
+        "request_id": "fd7e91a3-7488-4048-9896-816580805538",
+        "operation": "execution.record",
+        "payload": "{\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"task_id\":\"bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74\",\"request_id\":\"fd7e91a3-7488-4048-9896-816580805538\",\"expected_revision\":2,\"execution_id\":null,\"execution\":{\"actor\":\"人工\",\"outcome\":\"SUCCESS\",\"summary\":\"实现完毕\",\"state\":\"commit-v4\",\"snapshot_id\":\"a7c74a68-f7e3-406b-9a70-4ec4022bf7e1\"},\"verification\":{\"method\":\"MANUAL\",\"scope\":\"全文\",\"command\":\"\",\"state\":\"commit-v4\",\"passed\":true,\"covers_scope\":true,\"notes\":\"人工验证\",\"references\":\"\",\"resolves\":[]},\"acceptance\":{\"passed\":true,\"notes\":\"用户验收\",\"verification_ids\":[]}}",
+        "result": "{\"id\":\"6373e907-6746-49b5-bda3-caecca44ebff\"}",
+        "created_at": "2026-11-10T12:30:08.721Z"
+      },
+      {
+        "__rowid": 8,
+        "request_id": "d0f332d5-95e8-42bd-999a-5ab4ab2013fb",
+        "operation": "requirement.save",
+        "payload": "{\"request_id\":\"d0f332d5-95e8-42bd-999a-5ab4ab2013fb\",\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"id\":null,\"expected_revision\":null,\"data\":{\"title\":\"旧需求\",\"description\":\"\",\"category\":\"\",\"priority\":1}}",
+        "result": "{\"id\":\"93d51342-7e58-4a0c-8189-03804c2c4c70\"}",
+        "created_at": "2026-11-10T12:30:08.723Z"
+      },
+      {
+        "__rowid": 9,
+        "request_id": "f1bf6220-a919-47e9-b768-d37df374ba3c",
+        "operation": "requirement.convert",
+        "payload": "{\"request_id\":\"f1bf6220-a919-47e9-b768-d37df374ba3c\",\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"requirement_id\":\"93d51342-7e58-4a0c-8189-03804c2c4c70\",\"expected_revision\":1,\"data\":{\"title\":\"转成任务\",\"description\":\"\",\"scope\":\"\",\"non_goals\":\"\",\"acceptance\":\"\",\"phase_id\":null,\"priority\":1}}",
+        "result": "{\"id\":\"82e72650-2444-484d-afdf-e65cd0f2acb6\"}",
+        "created_at": "2026-11-10T12:30:08.724Z"
+      },
+      {
+        "__rowid": 10,
+        "request_id": "670c4725-a482-4f9f-bb6c-94c7fa4d5b49",
+        "operation": "decision.save",
+        "payload": "{\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"request_id\":\"670c4725-a482-4f9f-bb6c-94c7fa4d5b49\",\"id\":null,\"expected_revision\":null,\"data\":{\"title\":\"保留 SQLite\",\"conclusion\":\"本地持久化\",\"rationale\":\"简单可维护\",\"task_id\":\"bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74\",\"alternatives\":\"\",\"impact\":\"\"}}",
+        "result": "{\"id\":\"b418e85a-7914-4892-bdab-c267c9792c14\"}",
+        "created_at": "2026-11-10T12:30:08.796Z"
+      },
+      {
+        "__rowid": 11,
+        "request_id": "a9f4d965-d624-47c9-be91-df2ea889a715",
+        "operation": "decision.save",
+        "payload": "{\"project_id\":\"3ccd9df4-ad37-4b47-a86f-aec75ae57fb8\",\"request_id\":\"a9f4d965-d624-47c9-be91-df2ea889a715\",\"id\":\"b418e85a-7914-4892-bdab-c267c9792c14\",\"expected_revision\":1,\"data\":{\"title\":\"保留 SQLite\",\"conclusion\":\"使用一致性备份\",\"rationale\":\"保障恢复\",\"task_id\":\"bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74\",\"alternatives\":\"\",\"impact\":\"新增恢复流程\"}}",
+        "result": "{\"id\":\"b418e85a-7914-4892-bdab-c267c9792c14\"}",
+        "created_at": "2026-11-10T12:30:08.798Z"
+      }
+    ],
+    "project_phases": [
+      {
+        "__rowid": 1,
+        "id": "d109bf03-dc24-4577-8b1a-ea5392652170",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "name": "阶段 A",
+        "goal": "",
+        "position": 0,
+        "revision": 1,
+        "created_at": "2026-11-10T12:30:08.704Z",
+        "updated_at": "2026-11-10T12:30:08.704Z"
+      }
+    ],
+    "projects": [
+      {
+        "__rowid": 1,
+        "id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "name": "旧版迁移项目🙂",
+        "directory": null,
+        "goal": "",
+        "tech_stack": "",
+        "version": "",
+        "tags": "[\"中文\",\"迁移\"]",
+        "priority": 1,
+        "status": "ACTIVE",
+        "current_phase_id": "d109bf03-dc24-4577-8b1a-ea5392652170",
+        "focus_task_id": null,
+        "revision": 12,
+        "created_at": "2026-11-10T12:30:08.699Z",
+        "updated_at": "2026-11-10T12:30:08.798Z"
+      }
+    ],
+    "requirements": [
+      {
+        "__rowid": 1,
+        "id": "93d51342-7e58-4a0c-8189-03804c2c4c70",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "title": "旧需求",
+        "description": "",
+        "category": "",
+        "priority": 1,
+        "status": "CONVERTED",
+        "converted_task_id": "82e72650-2444-484d-afdf-e65cd0f2acb6",
+        "revision": 2,
+        "created_at": "2026-11-10T12:30:08.722Z",
+        "updated_at": "2026-11-10T12:30:08.724Z"
+      }
+    ],
+    "tasks": [
+      {
+        "__rowid": 1,
+        "id": "bb47b9bd-2f9c-4a12-9d9d-a06c1ef91f74",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "phase_id": "d109bf03-dc24-4577-8b1a-ea5392652170",
+        "title": "任务🙂",
+        "description": "",
+        "scope": "原始范围",
+        "non_goals": "",
+        "acceptance": "人工确认",
+        "priority": 1,
+        "status": "ACCEPTED",
+        "block_reason": "",
+        "resume_status": null,
+        "revision": 3,
+        "created_at": "2026-11-10T12:30:08.706Z",
+        "updated_at": "2026-11-10T12:30:08.721Z",
+        "work_epoch": 2,
+        "current_execution_id": "6373e907-6746-49b5-bda3-caecca44ebff"
+      },
+      {
+        "__rowid": 2,
+        "id": "82e72650-2444-484d-afdf-e65cd0f2acb6",
+        "project_id": "3ccd9df4-ad37-4b47-a86f-aec75ae57fb8",
+        "phase_id": null,
+        "title": "转成任务",
+        "description": "",
+        "scope": "",
+        "non_goals": "",
+        "acceptance": "",
+        "priority": 1,
+        "status": "PLANNED",
+        "block_reason": "",
+        "resume_status": null,
+        "revision": 1,
+        "created_at": "2026-11-10T12:30:08.724Z",
+        "updated_at": "2026-11-10T12:30:08.724Z",
+        "work_epoch": 1,
+        "current_execution_id": null
+      }
+    ],
+    "verification_resolutions": [],
+    "verifications": [
+      {
+        "__rowid": 1,
+        "id": "bd4df79e-c851-4fb2-b0e9-60fe0fe64b4b",
+        "execution_id": "6373e907-6746-49b5-bda3-caecca44ebff",
+        "method": "MANUAL",
+        "scope": "全文",
+        "command": "",
+        "state": "commit-v4",
+        "passed": 1,
+        "covers_scope": 1,
+        "notes": "人工验证",
+        "references": "",
+        "created_at": "2026-11-10T12:30:08.720Z"
+      }
+    ]
+  }
+}

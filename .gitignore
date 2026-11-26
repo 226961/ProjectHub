@@ -1,0 +1,31 @@
+node_modules/
+out/
+release/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+
+# Project-local application data, caches and migration snapshots
+/data/
+
+# Maintainer reports, retired source snapshots and prototype drafts stay local
+/artifacts/
+/docs/history/
+/docs/阶段A正式复验计划与清单.md
+/docs/阶段B-V0.2实施与验收清单.md
+/docs/界面业务逻辑修正分批实施清单.md
+/docs/目标与进度管理最小改进方案.md
+/docs/阶段C受控Agent执行设计.md
+
+# Private business acceptance and candidate demo tools stay local
+/scripts/smoke-batch-d-real.mjs
+/scripts/seed-candidate-demo.mjs
+
+# Generated Tauri schemas and fallback Cargo target output
+/src-tauri/gen/
+/src-tauri/target/
+
+# Local temporary diagnostics
+/tests/_tmp-*

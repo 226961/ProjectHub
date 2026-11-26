@@ -1,0 +1,30 @@
+.switcher { display:flex; gap:4px; margin:0 0 12px; flex-wrap:wrap; }
+.switcher button, .queue button, .queue select, .queue input { font:inherit; color:#384740; background:#f4f3ec; border:1px solid #737f76; border-radius:5px; min-height:34px; padding:5px 10px; }
+.switcher button, .queue button { cursor:pointer; }
+.switcher button[aria-pressed=true] { background:#dde7de; border-color:#466356; font-weight:700; }
+.switcher button:focus-visible, .queue button:focus-visible, .queue select:focus-visible, .queue input:focus-visible { outline:2px solid #466356; outline-offset:2px; }
+.queue { background:#f4f3ec; color:#384740; border:1px solid #cbd2c6; border-radius:5px; min-width:0; }
+.heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:14px 16px; border-bottom:1px solid #cbd2c6; }
+.heading h2, .heading p, .row h3, .row p { margin:0; }
+.heading p, .row p, .count { color:#536159; }
+.heading p { margin-top:4px; }
+.filters { display:flex; gap:12px; flex-wrap:wrap; padding:12px 16px; background:#eaede6; border-bottom:1px solid #cbd2c6; }
+.filters label { display:grid; gap:4px; min-width:140px; }
+.filters input { max-width:100%; }
+.message, .count { margin:0; padding:12px 16px; }
+.warning { background:#eee6d5; border-bottom:1px solid #77592d; padding:12px 16px; overflow-wrap:anywhere; }
+.warning div { margin-top:6px; }
+.row { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 16px; border-top:1px solid #cbd2c6; overflow-wrap:anywhere; }
+.row > div { min-width:0; }
+.row > button { flex:0 0 auto; white-space:nowrap; }
+.row h3 { font-size:15px; margin:5px 0; }
+.row p { font-size:13px; }
+.row .reason { white-space:pre-wrap; margin-top:8px; color:#384740; }
+.tag { display:inline-block; border-radius:4px; padding:2px 8px; font-size:12px; font-weight:700; }
+.READY { background:#eee6d5; color:#77592d; }
+.NEEDS_VERIFICATION { background:#e1e8ed; color:#465a7a; }
+.BLOCKED { background:#efe1dd; color:#805268; }
+.pagination { display:flex; align-items:center; justify-content:flex-end; gap:10px; padding:12px 16px; border-top:1px solid #cbd2c6; }
+.queue button:disabled { opacity:.6; cursor:not-allowed; }
+.srOnly { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+@media (max-width:600px) { .filters label { flex:1 1 140px; } .row { align-items:flex-start; flex-direction:column; } .pagination { justify-content:flex-start; flex-wrap:wrap; } }

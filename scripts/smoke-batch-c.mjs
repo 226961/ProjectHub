@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+
+// 仅在 smoke-tauri 的 test profile 中操作实际桌面控件与 Rust IPC。
+export async function batchCScenario({api,unwrap,execute,until,clickText,fillLabel,checkLabel,selectValue,closeSession,launch,report}) {
+  const call=async(ns,method,input)=>unwrap(await api(ns,method,input))
+  const name='批次 C 隔离项目'
+  const project=await call('projects','saveProject',{request_id:randomUUID(),data:{name}})
+  const project_id=project.id
+  const phase=await call('projects','savePhase',{project_id,request_id:randomUUID(),data:{name:'未填写阶段目标'}})
+  await call('projects','saveTask',{project_id,request_id:randomUUID(),data:{title:'本范围尚未验收',phase_id:phase.id}})
+  await call('requirements','save',{project_id,request_id:randomUUID(),data:{title:'资料需求'}})
+  await clickText('nav[aria-label="主导航"] button','项目总览')
+  await until(()=>execute('return Array.from(document.querySelectorAll("aside button")).some(x=>x.textContent.trim()===arguments[0]&&!x.disabled)',[name]))
+  await clickText('aside button',name)
+  await until(()=>execute('return document.querySelector("[aria-label=规则监督]")?.innerText.includes("缺少目标")'))
+  await clickText('nav[aria-label="项目导航"] button','需求池')
+  await clickText('button','调整需求状态')
+  await selectValue('新需求状态','HANDLED')
+  await fillLabel('处理说明（必填）','现有资料已覆盖')
+  await clickText('button','确认需求状态')
+  await until(()=>execute('return document.querySelector("[aria-label=需求池]")?.innerText.includes("已处理")'))
+  assert.equal((await call('projects','detail',{project_id})).requirements[0].status,'HANDLED')
+  await selectValue('筛选需求状态','HANDLED')
+  assert.equal(await execute('return document.querySelectorAll("[aria-label=需求池] article").length'),1)
+  report.checks.push('Read-only supervision rendered; handled requirement saved and filtered through real desktop controls')
+  await clickText('nav[aria-label="项目导航"] button','资料与 Git')
+  await clickText('button','生成收尾草稿')
+  await until(()=>execute('return !!document.querySelector("[aria-label=项目结项摘要] textarea")'))
+  await fillLabel('未验收或未验证事项','本次隔离桌面测试不代表正式验收')
+  await checkLabel('确认本次范围已结项（范围内仍有未验收任务时只保存未完成）')
+  await clickText('button','预览 Markdown')
+  await until(()=>execute('return document.body.innerText.includes("摘要预览 · 未完成")'))
+  await checkLabel('已核对交付范围、未验证事项及遗留安排')
+  await clickText('button','保存时点摘要')
+  await until(()=>execute('return document.body.innerText.includes("摘要已保存。项目状态未改变。")'))
+  const [saved]=await call('closeout','list',{project_id})
+  assert.equal(saved.outcome,'INCOMPLETE')
+  assert.ok(saved.body.includes('本范围尚未验收')&&!saved.body.includes('资料需求'))
+  await clickText('button','另行调整项目状态')
+  assert.equal((await call('projects','detail',{project_id})).project.status,'ACTIVE')
+  await closeSession()
+  await launch()
+  assert.deepEqual(await call('closeout','list',{project_id}),[saved])
+  report.checks.push('Incomplete closeout previewed and saved through desktop; archive remains separate; immutable summary re-read after restart')
+}

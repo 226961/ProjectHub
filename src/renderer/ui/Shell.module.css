@@ -1,0 +1,429 @@
+:global(:root) {
+  --shell-paper: var(--paper, #F4F3EC);
+  --shell-canvas: var(--canvas, #E5E9E1);
+  --shell-ink: var(--ink, #384740);
+  --shell-accent: var(--accent, #466356);
+  --shell-pane: var(--pane, #EAEDE6);
+  --shell-line: var(--line, #CBD2C6);
+  --shell-muted: var(--muted, #536159);
+  --shell-selected: var(--selected, #DDE7DE);
+  --shell-control: var(--control, #737F76);
+  --shell-heading: "Palatino Linotype", "Songti SC", SimSun, Georgia, serif;
+  --shell-body: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+}
+
+.app {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--shell-canvas);
+  color: var(--shell-ink);
+  font: 14px/1.55 var(--shell-body);
+}
+
+/* 顶栏、项目页签、面包屑固定；#content 为独立滚动区。 */
+.mast,
+.projectRail,
+.contextBar {
+  flex-shrink: 0;
+}
+
+.app button,
+.app select {
+  font: inherit;
+  color: inherit;
+}
+
+.app button,
+.app select {
+  min-height: 34px;
+  border: 1px solid var(--shell-control);
+  border-radius: 5px;
+  padding: 4px 9px;
+  background: var(--shell-paper);
+}
+
+.app button {
+  cursor: pointer;
+}
+
+.app button:not(:disabled):hover,
+.app select:not(:disabled):hover {
+  border-color: var(--shell-accent);
+  background: var(--shell-selected);
+}
+
+.app button:disabled,
+.app select:disabled {
+  color: var(--shell-muted);
+  background: var(--shell-pane);
+  border-color: var(--shell-line);
+  cursor: not-allowed;
+}
+
+.app button:focus-visible,
+.app select:focus-visible,
+.app a:focus-visible {
+  outline: 2px solid var(--shell-accent);
+  outline-offset: 2px;
+}
+
+.mast {
+  border-bottom: 1px solid var(--shell-line);
+  background: var(--shell-paper);
+}
+
+.mastInner,
+.frame {
+  width: min(1424px, calc(100% - 44px));
+  margin-inline: auto;
+}
+
+.mastInner {
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-block: 8px;
+  flex-wrap: wrap;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: max-content;
+}
+
+.identity strong {
+  display: block;
+  font-size: 17px;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.identity small {
+  display: block;
+  color: var(--shell-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.mark {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 3px;
+  width: 29px;
+  height: 29px;
+  padding: 6px;
+  border: 1px solid var(--shell-accent);
+  border-radius: 5px;
+  color: var(--shell-accent);
+  flex-shrink: 0;
+}
+
+.mark i {
+  display: block;
+  border: 1px solid currentColor;
+  border-radius: 1px;
+}
+
+.mark i:nth-child(2) {
+  opacity: .58;
+}
+
+.projectPicker {
+  display: block;
+  min-width: 0;
+  margin: 0;
+}
+
+.projectPicker select {
+  width: min(260px, 25vw);
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 4px;
+  scrollbar-width: thin;
+}
+
+.navButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  background: transparent !important;
+  border-color: transparent !important;
+  color: var(--shell-muted);
+}
+
+.navButton:hover:not(:disabled),
+.navActive {
+  color: var(--shell-accent);
+  background: var(--shell-selected) !important;
+  border-color: var(--shell-line) !important;
+}
+
+.navActive {
+  font-weight: 700;
+}
+
+.localTag {
+  margin-inline-start: auto;
+  padding: 3px 8px;
+  border: 1px solid var(--shell-line);
+  border-radius: 5px;
+  color: var(--shell-muted);
+  background: var(--shell-pane);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.projectRail {
+  border-bottom: 1px solid var(--shell-line);
+  background: var(--shell-pane);
+}
+
+.projectNav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  overflow-x: auto;
+  padding: 4px;
+  scrollbar-width: thin;
+}
+
+.projectNav button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--shell-muted);
+  white-space: nowrap;
+}
+
+.projectNav button:hover:not(:disabled),
+.projectNavActive {
+  color: var(--shell-accent) !important;
+  background: var(--shell-selected) !important;
+  border-color: var(--shell-line) !important;
+  font-weight: 700;
+}
+
+.mainFrame {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.contextBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 52px;
+  padding: 9px max(22px, calc((100% - 1424px) / 2));
+  border-bottom: 1px solid var(--shell-line);
+  background: color-mix(in srgb, var(--shell-paper) 72%, var(--shell-canvas));
+}
+
+.topBreadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--shell-muted);
+  font-size: 12px;
+}
+
+.topBreadcrumb span {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.topBreadcrumb strong,
+.projectContext {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--shell-ink);
+  font-weight: 650;
+}
+
+.topBreadcrumb .projectContext {
+  max-width: min(32vw, 260px);
+  flex-shrink: 1;
+}
+
+.contextActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.currentProjectButton {
+  border-color: transparent !important;
+  background: transparent !important;
+  color: var(--shell-accent) !important;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.currentProjectButton:not(:disabled):hover {
+  border-color: var(--shell-line) !important;
+  background: var(--shell-selected) !important;
+}
+
+.localIdentity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--shell-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border: 1px solid var(--shell-line);
+  border-radius: 50%;
+  background: var(--shell-selected);
+  color: var(--shell-accent);
+  font-weight: 700;
+}
+
+.skipLink {
+  position: fixed;
+  top: -100px;
+  left: 12px;
+  z-index: 100;
+  padding: 8px 10px;
+  border: 1px solid var(--shell-accent);
+  border-radius: 5px;
+  background: var(--shell-paper);
+  color: var(--shell-ink);
+}
+
+.skipLink:focus {
+  top: 8px;
+}
+
+.content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.content:focus-visible {
+  outline: 2px solid var(--shell-accent);
+  outline-offset: -3px;
+}
+
+.appFooter {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px max(22px, calc((100% - 1424px) / 2));
+  border-top: 1px solid var(--shell-line);
+  background: var(--shell-pane);
+  color: var(--shell-muted);
+  font-size: 11px;
+}
+
+.liveDot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--shell-accent);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 880px) {
+  .mastInner,
+  .frame {
+    width: calc(100% - 24px);
+  }
+
+  .nav {
+    order: 3;
+    width: 100%;
+  }
+
+  .localTag {
+    margin-inline-start: auto;
+  }
+
+  .contextBar {
+    padding-inline: 12px;
+  }
+}
+
+@media (max-width: 520px) {
+  .mastInner {
+    gap: 6px;
+  }
+
+  .identity strong {
+    font-size: 15px;
+  }
+
+  .identity small,
+  .localTag,
+  .localIdentity {
+    display: none;
+  }
+
+  .projectPicker {
+    margin-inline-start: auto;
+  }
+
+  .projectPicker select {
+    width: min(190px, 48vw);
+  }
+
+  .contextBar {
+    min-height: 44px;
+  }
+
+  .appFooter span:last-child {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app *,
+  .app *::before,
+  .app *::after {
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "name": "project-hub",
+  "version": "1.0.0",
+  "description": "Local-first project management desktop application",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.19.0 <25",
+    "npm": ">=11 <12"
+  },
+  "packageManager": "npm@11.17.0",
+  "scripts": {
+    "dev": "node scripts/tauri.mjs dev",
+    "build": "node scripts/tauri.mjs build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:ui": "vitest run",
+    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --locked --target-dir artifacts/tmp/tauri/target",
+    "tauri:dev": "node scripts/tauri.mjs dev",
+    "tauri:build": "node scripts/tauri.mjs build",
+    "tauri:candidate": "node scripts/tauri.mjs candidate",
+    "package:portable": "node scripts/tauri.mjs portable",
+    "smoke": "node scripts/smoke-tauri.mjs --full",
+    "smoke:tauri": "node scripts/smoke-tauri.mjs",
+    "smoke:tauri:full": "node scripts/smoke-tauri.mjs --full",
+    "smoke:tauri:native": "node scripts/smoke-tauri.mjs --native",
+    "smoke:tauri:ui": "node scripts/smoke-tauri.mjs --u1",
+    "smoke:tauri:v02": "node scripts/smoke-tauri.mjs --b4",
+    "smoke:tauri:v03": "node scripts/smoke-tauri.mjs --v03"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.2.1",
+    "typescript": "7.0.2",
+    "vite": "8.3.6",
+    "vitest": "5.1.0"
+  }
+}

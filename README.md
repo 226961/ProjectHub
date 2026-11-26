@@ -1,0 +1,57 @@
+# Project Hub
+
+本地优先的个人项目管理与交接记录桌面应用。它记录项目目标、阶段、任务、需求池和当前主线，保存不可变的交接快照，并把“执行 / 验证 / 人工验收”分开登记。工具不会自动运行 AI、不会替用户验收，也不提供云端同步。
+
+- 技术栈：Tauri 2 + Rust + SQLite；前端 React 19 + TypeScript + Vite。
+- 平台：Windows x64，需要 WebView2。当前提供未签名的目录包，没有安装器、自动更新或云服务。
+- 定位：单人本地使用，界面语言为中文。
+
+## 获取与启动
+
+本仓库是**源码仓库**。构建产物、程序和业务数据都不随 Git 分发，克隆后不能直接双击启动。
+
+### 方式 A：使用已发布构建包（推荐）
+
+1. 若本仓库 GitHub Releases 已提供附件，下载对应版本的 Windows x64 构建包；尚无附件时请按下节从源码构建。
+2. 解压完整 `ProjectHub` 目录，保持其中 `release/` 结构。免安装包的配套入口指向 `release/tauri-v<版本>/ProjectHubTauri.exe`；源码仓库的旧本机正式入口仍是 `-ui7`，不要与分发包入口混用。
+3. 双击根目录的 `启动 ProjectHub.cmd`。脚本固定使用 `live` 数据模式，程序缺失时停止，不回退历史版本。
+
+正式分发包须带匹配版本目录的启动入口，普通用户不需要修改测试文件。维护者调整源码中的正式入口时，同步更新 `tests/tauri-launcher.test.ts` 的路径断言。
+
+**升级前先做一致性备份并退出程序；新版只更新程序和配套入口，保留原根目录下整个 `data/`。** 不要删除旧使用目录后重新解压；回退先确认数据库兼容性。详见 [免安装版升级与数据保留规则](docs/工程运行说明.md#8-免安装版升级与数据保留规则)。
+
+### 方式 B：从源码构建
+
+1. 安装 Node.js 24、npm 11、Rust 工具链和 WebView2。
+2. 安装依赖：`npm ci`
+3. 类型检查：`npm run typecheck`
+4. 构建候选程序：`npm run build`。该命令执行类型检查、Vite 和 Rust release 构建，输出到 `release/tauri-v1.0.0-candidate/`，不替换日常正式包。
+5. 试用候选：`npm run tauri:candidate`
+
+开发模式用 `npm run dev`，数据目录为 `data/tauri/dev`。所有数据都写在工程根的 `data/tauri/` 下，`live`、`candidate`、`dev` 互相隔离；该目录已被 Git 忽略，不会上传。
+
+## 常用命令
+
+| 命令 | 用途 |
+| --- | --- |
+| `npm ci` | 按锁文件安装前端依赖 |
+| `npm run typecheck` | 检查 `src/`、`tests/` 与配置 |
+| `npm test` | 运行 Vitest 前端与桥接测试 |
+| `npm run test:rust` | 运行 Rust 后端回归测试（使用锁文件） |
+| `npm run build` | 类型检查、Vite 与 Rust release 构建，输出候选程序 |
+| `npm run package:portable` | 把已有候选整理为本地未发布的 Windows x64 ZIP，不含用户数据 |
+| `npm run dev` | 启动 Tauri 开发窗口 |
+| `npm run tauri:candidate` | 运行候选程序，使用独立候选数据目录 |
+
+## 文档
+
+- [客户端使用指南](docs/客户端使用指南.md)：从零登记项目、交接任务、登记结果与备份数据。
+- [工程运行说明](docs/工程运行说明.md)：构建、测试、数据目录与版本边界。
+- [文档入口](docs/README.md)：当前使用、设计与开发文档。
+- [产品设计说明](PRODUCT.md)：定位、用户与产品原则。
+- [贡献说明](CONTRIBUTING.md)：开发环境、分支与验证要求。
+- [安全反馈](SECURITY.md)：如何私下报告安全问题。
+
+## 许可证
+
+MIT，详见 [LICENSE](LICENSE)。

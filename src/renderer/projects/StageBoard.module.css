@@ -1,0 +1,89 @@
+.root {
+ --board-paper:var(--paper,#F4F3EC);
+ --board-canvas:var(--canvas,#E5E9E1);
+ --board-pane:var(--pane,#EAEDE6);
+ --board-ink:var(--ink,#384740);
+ --board-muted:var(--muted,#536159);
+ --board-accent:var(--accent,#466356);
+ --board-line:var(--line,#CBD2C6);
+ --board-selected:var(--selected,#DDE7DE);
+ min-width:0;
+ overflow:hidden;
+ border:1px solid var(--board-line);
+ border-radius:5px;
+ background:var(--board-paper);
+ color:var(--board-ink);
+}
+.root * { box-sizing:border-box; }
+.toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:12px; border-bottom:1px solid var(--board-line); }
+.heading { min-width:0; }
+.heading h2 { margin:0; font-size:20px; line-height:1.3; }
+.heading p { margin:4px 0 0; color:var(--board-muted); font-size:12px; }
+.modeSwitch { display:flex; gap:4px; flex-wrap:wrap; }
+.modeSwitch button,.taskActions button { min-height:34px; border:1px solid var(--board-line); border-radius:5px; padding:5px 9px; background:var(--board-paper); color:var(--board-ink); font:inherit; cursor:pointer; }
+.modeSwitch button:hover,.taskActions button:hover { border-color:var(--board-accent); background:var(--board-selected); }
+.modeSwitch .modeActive { border-color:var(--board-accent); background:var(--board-selected); color:var(--board-accent); font-weight:650; }
+.boardViewport { max-block-size:min(66vh,42rem); overflow:auto; overscroll-behavior-inline:contain; padding:12px; scroll-padding:12px; }
+.boardViewport:focus-visible { outline:2px solid var(--board-accent); outline-offset:-3px; }
+.root button:focus-visible,.root :global(summary:focus-visible),.root :global(article[tabindex="-1"]:focus-visible) { outline:2px solid var(--board-accent); outline-offset:2px; }
+.stages { display:grid; grid-auto-columns:minmax(235px,1fr); grid-auto-flow:column; align-items:start; gap:12px; min-width:100%; }
+.stage { min-width:0; overflow:hidden; border:1px solid var(--board-line); border-radius:5px; background:var(--board-pane); }
+.current { border-color:var(--board-accent); }
+.stageHeader { display:grid; gap:7px; min-height:100px; padding:10px 12px; border-bottom:1px solid var(--board-line); background:var(--board-selected); }
+.stageIndex { color:var(--board-muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.stageHeader h3 { margin:0; overflow-wrap:anywhere; font-size:16px; line-height:1.3; }
+.goal,.description { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; white-space:pre-wrap; }
+.goal { margin:0; color:var(--board-muted); font-size:12px; line-height:1.5; }
+.statistics { display:grid; gap:6px; }
+.statistics :global(.phaseStats) { font-size:12px; }
+.statistics :global(.statusCounts) { margin-top:0; }
+.statistics :global(.statusCounts li) { border:1px solid var(--board-line); background:var(--board-paper); color:var(--board-muted); font-size:11px; }
+.shownCount { color:var(--board-muted); font-size:11px; }
+.taskCards { display:grid; gap:0; }
+.task { min-width:0; padding:10px; border-bottom:1px solid var(--board-line); border-inline-start:3px solid transparent; background:var(--board-paper); overflow-wrap:anywhere; }
+.task:last-child { border-bottom:0; }
+.selectedTask { border-inline-start-color:var(--board-accent); background:var(--board-selected); }
+.taskHeading { display:flex; justify-content:space-between; align-items:flex-start; gap:6px; color:var(--board-muted); font-size:11px; }
+.taskStatus { text-align:right; }
+.task h4 { margin:6px 0; font-size:15px; line-height:1.35; }
+.focusTag { display:inline-block; margin-inline-start:7px; border-radius:4px; padding:1px 5px; background:var(--board-selected); color:var(--board-accent); font-size:11px; font-weight:600; vertical-align:middle; }
+.muted,.description,.source { margin:6px 0; color:var(--board-muted); font-size:12px; line-height:1.6; }
+.source { color:var(--board-ink); }
+.taskActions { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+.taskActions button { font-size:12px; }
+.taskActions .secondary { background:transparent; }
+.textButton { justify-self:start; min-height:28px; border:0; padding:3px 0; background:transparent; color:var(--board-accent); font:inherit; font-size:12px; text-align:left; cursor:pointer; }
+.textButton:hover { text-decoration:underline; }
+.empty { margin:0; padding:14px 10px; color:var(--board-muted); font-size:12px; text-align:center; }
+.list { display:grid; gap:8px; padding:12px; background:var(--board-pane); }
+/* 工作台：固定高度的内部滑窗。左阶段窄栏固定竖排，右侧任务区独立上下滚动。 */
+.workbench { display:grid; grid-template-columns:220px minmax(0,1fr); gap:0; height:min(60vh,40rem); border-top:1px solid var(--board-line); }
+.phaseRail { display:flex; flex-direction:column; gap:0; border-right:1px solid var(--board-line); background:var(--board-pane); overflow-y:auto; overscroll-behavior:contain; }
+/* 阶段项高度为栏高的 1/4：四项正好铺满，不足四项也从顶部按此高度排列，超过四项左栏滚动。 */
+.phaseRailItem { flex:0 0 25%; display:flex; flex-direction:column; justify-content:center; align-items:flex-start; gap:6px; padding:14px; border:0; border-inline-start:3px solid transparent; border-bottom:1px solid var(--board-line); color:var(--board-ink); text-align:left; background:var(--board-pane); }
+.phaseRailItem:hover { background:var(--board-selected); }
+.phaseRailActive { background:var(--board-selected); border-inline-start-color:var(--board-accent); }
+.phaseRailName { font-weight:650; font-size:14px; overflow-wrap:anywhere; text-align:left; }
+.phaseRailCounts { color:var(--board-muted); font-size:12px; font-variant-numeric:tabular-nums; text-align:left; }
+/* 右侧任务区独立滚动；切换阶段时内容从顶部开始。 */
+.workbenchTasks { min-width:0; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:12px; }
+.workbenchPhase { min-width:0; border:1px solid var(--board-line); border-radius:5px; background:var(--board-paper); overflow:hidden; }
+.workbenchPhaseHead { display:grid; gap:6px; padding:10px 12px; border-bottom:1px solid var(--board-line); background:var(--board-pane); }
+.workbenchPhaseHead h3 { margin:0; font-size:16px; overflow-wrap:anywhere; }
+.rowBetween { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+@media(max-width:760px) {
+ .workbench { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); height:min(66vh,40rem); }
+ .phaseRail { flex-direction:row; border-right:0; border-bottom:1px solid var(--board-line); overflow-x:auto; overflow-y:hidden; }
+ .phaseRailItem { flex:0 0 auto; border-bottom:0; border-inline-start:0; border-top:3px solid transparent; min-width:150px; }
+ .phaseRailActive { border-top-color:var(--board-accent); }
+}
+@media(max-width:560px) {
+ .toolbar { align-items:flex-start; }
+ .modeSwitch { width:100%; }
+ .modeSwitch button { flex:1; }
+ .stages { grid-auto-columns:minmax(220px,82vw); }
+ .boardViewport { padding:8px; }
+}
+@media(prefers-reduced-motion:reduce) {
+ .root *, .root *::before, .root *::after { scroll-behavior:auto!important; transition:none!important; animation:none!important; }
+}

@@ -1,0 +1,5 @@
+import {expect,it} from 'vitest'
+import {renderToStaticMarkup} from 'react-dom/server'
+import {Shell} from '../src/renderer/ui/Shell'
+it('exposes global navigation only without fake search or future features',()=>{const html=renderToStaticMarkup(<Shell active="overview" projectName={null} projects={[]} busy={false} breadcrumb="项目总览" onNavigate={()=>{}} onProject={()=>{}}><p>main content</p></Shell>);expect(html).toContain('项目总览');expect(html).not.toContain('需求池');expect(html).not.toContain('项目交接卡');expect(html).toContain('备份与恢复');expect(html).not.toContain('Agent 工作台');expect(html).not.toContain('记忆与历史');expect(html).not.toContain('项目监督');expect(html).not.toContain('placeholder="搜索');expect(html).toContain('aria-current="page"')})
+it('blocks shell navigation while a form is being edited and preserves user content as text',()=>{const html=renderToStaticMarkup(<Shell active="workspace" projectName="<script>项目</script>" projects={[]} busy breadcrumb="编辑任务" onNavigate={()=>{}} onProject={()=>{}}><p>edit</p></Shell>);expect(html).toContain('disabled');expect(html).toContain('&lt;script&gt;项目&lt;/script&gt;');expect(html).not.toContain('<script>项目')})

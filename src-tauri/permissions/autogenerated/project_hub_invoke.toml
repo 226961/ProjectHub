@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-project-hub-invoke"
+description = "Enables the project_hub_invoke command without any pre-configured scope."
+commands.allow = ["project_hub_invoke"]
+
+[[permission]]
+identifier = "deny-project-hub-invoke"
+description = "Denies the project_hub_invoke command without any pre-configured scope."
+commands.deny = ["project_hub_invoke"]
