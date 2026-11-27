@@ -143,7 +143,7 @@ pub fn execute(command: CliCommand) -> AppResult<Value> {
         command.test_data_dir.as_deref(),
     )?;
     paths.prepare()?;
-    let database = Database::open(&paths.data_dir.join("project-hub.sqlite"))?;
+    let database = Database::open(&paths.database_path())?;
     let mut service = Service::new(database);
     execute_on_service(&mut service, &command.channel, command.input)
 }

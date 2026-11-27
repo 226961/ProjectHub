@@ -107,5 +107,7 @@ export async function createPortablePackage(root) {
   })
   const zipSha256 = sha256(await readFile(zip))
   await writeFile(`${zip}.sha256`, `${zipSha256}  ${basename}.zip\n`, {flag:'wx'})
+  const recordedSha256 = (await readFile(`${zip}.sha256`, 'utf8')).trim().split(/\s+/)[0]
+  if (recordedSha256 !== zipSha256) throw new Error(`ZIP SHA-256 mismatch: ${recordedSha256} !== ${zipSha256}`)
   return {directory, staging, zip, zipSha256, appVersion:pkg.version, schemaVersion, files:files.length + 1}
 }

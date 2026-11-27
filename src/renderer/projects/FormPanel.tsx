@@ -4,6 +4,7 @@ import type { IdResult } from '../../shared/projects'
 
 import s from './workspace.module.css'
 import {useUnsavedChanges} from '../ui/UnsavedChanges'
+import {usePageNavigationBlock} from '../ui/Shell'
 
 type SavedResult=IdResult
 export type ConflictComparison={title:string;fields:{label:string;original:unknown;latest:unknown}[];apply?:()=>void}
@@ -60,8 +61,10 @@ export function FormPanel({ title, onCancel, onSaved, children, payload, save, r
   const editable=JSON.stringify(dirtyValues??payload,(key,value)=>key==='expected_revision'?undefined:value)
   const initial=useRef(editable)
   const dirty=editable!==initial.current
-  const guard=useUnsavedChanges(dirty||Boolean(savedPending||outcomeUnknown||conflict),busy)
-  useEffect(()=>{onStateChange?.(dirty||Boolean(savedPending||outcomeUnknown||conflict),busy)},[dirty,busy,savedPending,outcomeUnknown,conflict,onStateChange])
+  const hasUnsaved=dirty||Boolean(savedPending||outcomeUnknown||conflict)
+  const guard=useUnsavedChanges(hasUnsaved,busy)
+  usePageNavigationBlock(hasUnsaved,busy)
+  useEffect(()=>{onStateChange?.(hasUnsaved,busy)},[hasUnsaved,busy,onStateChange])
   const pending = useRef<{fingerprint:string;id:string;run:()=>Promise<Result<SavedResult>>;review?:ReviewRequest}|null>(null)
   const inFlight = useRef(false)
 

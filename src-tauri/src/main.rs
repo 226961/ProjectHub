@@ -105,7 +105,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .invoke_handler(tauri::generate_handler![project_hub_invoke])
         .setup(move |app| {
             paths.prepare()?;
-            let database = Database::open(&paths.data_dir.join("project-hub.sqlite"))?;
+            let database = Database::open(&paths.database_path())?;
             app.manage(Backend {
                 service: Mutex::new(Service::new(database)),
                 active: AtomicUsize::new(0),

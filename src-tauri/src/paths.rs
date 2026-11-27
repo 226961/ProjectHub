@@ -108,6 +108,9 @@ impl RuntimePaths {
         }
         Ok(())
     }
+    pub fn database_path(&self) -> PathBuf {
+        self.data_dir.join("project-hub.sqlite")
+    }
 }
 
 impl RuntimePaths {

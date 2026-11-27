@@ -1,7 +1,6 @@
 import {useCallback,useEffect,useState} from 'react'
 import type {KeyPath,KeyPathCheck,Reminder,SupervisionAPI} from '../../shared/supervision'
 import {FormPanel,TextField,unwrap} from './FormPanel'
-import {usePageNavigationBlock} from '../ui/Shell'
 import s from './workspace.module.css'
 
 type State = Awaited<ReturnType<SupervisionAPI['detail']>>
@@ -56,10 +55,8 @@ function KeyPaths({id,items,refresh}:{id:string;items:KeyPath[];refresh:()=>void
 
 function PathForm({project,item,cancel,saved}:{project:string;item?:KeyPath;cancel:()=>void;saved:(isNew:boolean)=>void}){
   const [label,setLabel]=useState(item?.label??''),[path,setPath]=useState(item?.path??'')
-  const [dirty,setDirty]=useState(false),[busy,setBusy]=useState(false)
-  usePageNavigationBlock(dirty,busy)
   const payload={project_id:project,id:item?.id,expected_revision:item?.revision,label,path}
-  return <FormPanel title={item?'编辑关键入口':'登记关键入口'} heading="h2" onCancel={cancel} onSaved={async()=>saved(!item)} payload={payload} save={request_id=>window.projectHub.supervision.savePath({...payload,request_id})} label="保存入口" onStateChange={(dirty,busy)=>{setDirty(dirty);setBusy(busy)}}>
+  return <FormPanel title={item?'编辑关键入口':'登记关键入口'} heading="h2" onCancel={cancel} onSaved={async()=>saved(!item)} payload={payload} save={request_id=>window.projectHub.supervision.savePath({...payload,request_id})} label="保存入口">
     <TextField label="入口名称" value={label} onChange={setLabel} required maxLength={100}/>
     <TextField label="本地相对或绝对路径" value={path} onChange={setPath} required maxLength={1000}/>
   </FormPanel>
