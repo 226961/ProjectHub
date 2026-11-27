@@ -161,3 +161,33 @@ fn equivalent_markdown_deduplicates_and_saved_records_export_with_project_scope(
     let context_id=f.call("context:list",json!({"project_id":f.project}))[0]["id"].as_str().unwrap().to_owned();
     assert!(f.service.dispatch("transfer:export",json!({"project_id":other["id"],"purpose":"CONTEXT","format":"JSON","record_id":context_id})).is_err());
 }
+
+#[test]
+fn plan_import_rejects_position_overflow_in_preview() {
+    let mut f = Fixture::new();
+    let max_phase = f.call("projects:save-phase", json!({
+        "project_id": f.project,
+        "request_id": new_id(),
+        "data": { "name": "边界阶段", "goal": "验证位置上限", "position": 100000 }
+    }));
+    assert!(max_phase["id"].as_str().is_some());
+
+    let plan_file = f.dir.path().join("overflow-plan.json");
+    std::fs::write(&plan_file, json!({
+        "format": "projecthub.plan",
+        "format_version": 1,
+        "data": {
+            "phases": [{ "name": "超限导入阶段", "goal": "不应通过预览", "tasks": [] }],
+            "tasks": []
+        }
+    }).to_string()).unwrap();
+
+    let Err(err) = plan_exchange::pick(
+        f.service.database.connection().unwrap(),
+        json!({ "project_id": f.project }),
+        &plan_file,
+    ) else {
+        panic!("expected position overflow error");
+    };
+    assert!(err.to_string().contains("100000"), "unexpected error: {err}");
+}

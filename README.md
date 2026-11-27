@@ -43,7 +43,7 @@
 | `npm run build` | 类型检查、Vite 与 Rust release 构建，输出候选桌面端及受控 CLI |
 | `npm run release:live` | 自动备份现行 live 库与旧程序，将候选程序切换为正式入口 |
 | `npm run package:portable` | 把已有候选整理为 v1.0.0 Windows x64 ZIP，不含用户数据 |
-| `npm run cli -- <channel> [json]` | 通过受控 CLI 读写本地数据（封禁人工验收与整库恢复） |
+| `npm run cli -- <channel> [json]` | 源码仓库内通过受控 CLI 读写本地数据（封禁人工验收与整库恢复，免安装 ZIP 不含 CLI） |
 | `npm run dev` | 启动 Tauri 开发窗口 |
 | `npm run tauri:candidate` | 运行候选程序，使用独立候选数据目录 |
 

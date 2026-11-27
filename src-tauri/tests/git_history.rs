@@ -135,3 +135,43 @@ fn history_detached_head_remains_readable() {
     assert_eq!(selected["selected_commit"]["body"], "");
     assert_eq!(selected["selected_commit"]["parents"].as_array().unwrap().len(), 0);
 }
+
+#[test]
+fn history_pagination_keeps_all_merged_branch_commits() {
+    let root = fixture();
+    git_fixture(root.path(), &["init", "--initial-branch=main"]);
+    std::fs::write(root.path().join("base.txt"), "root\n").unwrap();
+    git_fixture(root.path(), &["add", "."]);
+    git_fixture(root.path(), &["commit", "-m", "R"]);
+
+    git_fixture(root.path(), &["checkout", "-b", "side"]);
+    std::fs::write(root.path().join("side.txt"), "b\n").unwrap();
+    git_fixture(root.path(), &["add", "."]);
+    git_fixture(root.path(), &["commit", "-m", "B"]);
+
+    git_fixture(root.path(), &["checkout", "main"]);
+    std::fs::write(root.path().join("main.txt"), "a\n").unwrap();
+    git_fixture(root.path(), &["add", "."]);
+    git_fixture(root.path(), &["commit", "-m", "A"]);
+
+    git_fixture(root.path(), &["merge", "--no-ff", "side", "-m", "M"]);
+
+    let path = root.path().to_str().unwrap();
+    let mut seen = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = history(HistoryQuery { directory: Some(path.into()), before: cursor, page_size: 1, commit: None });
+        assert_eq!(page["kind"], "OK", "{}", page["message"]);
+        let commits = page["commits"].as_array().unwrap();
+        assert_eq!(commits.len(), 1);
+        seen.push(commits[0]["summary"].as_str().unwrap().to_owned());
+        cursor = page["next_cursor"].as_str().map(str::to_owned);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(seen.len(), 4);
+    for expected in ["M", "A", "B", "R"] {
+        assert!(seen.iter().any(|item| item == expected), "missing {expected} in {seen:?}");
+    }
+}

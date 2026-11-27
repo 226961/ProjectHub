@@ -134,23 +134,27 @@ fn apply_failure(result: &mut Value, error: GitFailure) {
 
 fn read_commits<F>(directory: &Path, execute: &mut F, query: &HistoryQuery) -> Result<(Vec<Value>, Option<String>), GitFailure>
 where F: FnMut(&Path, &[&str]) -> Result<String, GitFailure> {
-    let range = query.before.as_ref().map_or_else(|| "HEAD".to_owned(), |id| format!("{id}^"));
-    let count = (query.page_size + 1).to_string();
-    // Git 使用 -z 为每条记录追加 NUL；每条固定八个字段，正文中的其他控制字符不影响解析。
+    // 使用固定拓扑序从 HEAD 扫描全图并用 before 作为全图游标截断起点，避免 <id>^ 在合并分支上丢失另一父提交。
     let meta_format = ["%H", "%h", "%s", "%an", "%aI", "%cI", "%P", "%b"].join("%x00");
-    let meta = execute(directory, &["log", "-z", &range, "--max-count", &count, "--no-show-signature", &format!("--format={meta_format}")])?;
-    let stat_raw = execute(directory, &["log", &range, "--max-count", &count, "--no-show-signature", "--no-renames", "--numstat", "--format=%x00%H"])?;
-    let stats_by_id = commit_stats_by_id(&stat_raw);
-    // split_terminator 仅移除最后的记录终止符，保留空父提交和空正文。
-    if !meta.ends_with('\0') { return Err(GitFailure::Io); }
-    let fields: Vec<_> = meta.split_terminator('\0').collect();
-    if fields.len() % 8 != 0 { return Err(GitFailure::Io); }
-    let records = fields.chunks_exact(8);
+    let full_meta = execute(directory, &["log", "-z", "HEAD", "--no-show-signature", &format!("--format={meta_format}")])?;
+    if !full_meta.ends_with('\0') { return Err(GitFailure::Io); }
+    let all_fields: Vec<_> = full_meta.split_terminator('\0').collect();
+    if all_fields.len() % 8 != 0 { return Err(GitFailure::Io); }
+    let mut records: Vec<&[&str]> = all_fields.chunks_exact(8).collect();
+    if let Some(before) = query.before.as_deref() {
+        let Some(pos) = records.iter().position(|fields| fields[0] == before || fields[0].starts_with(before)) else {
+            return Err(GitFailure::Exit { code: Some(128), stderr: format!("bad revision '{before}'") });
+        };
+        records.drain(..=pos);
+    }
     let has_next = records.len() > query.page_size;
+    let page_records: Vec<&[&str]> = records.into_iter().take(query.page_size).collect();
     let mut commits = Vec::new();
-    for fields in records.take(query.page_size) {
+    for fields in page_records {
         let id = fields[0];
         if !valid_commit_id(id) { return Err(GitFailure::Io); }
+        let stat_raw = execute(directory, &["show", "--no-renames", "--numstat", "--format=%x00%H", id])?;
+        let stats_by_id = commit_stats_by_id(&stat_raw);
         let (files, stats) = stats_by_id.get(id).cloned().unwrap_or_else(|| (vec![], json!({"files":0,"insertions":0,"deletions":0,"binary_files":0})));
         commits.push(json!({"id":id,"short_id":short_id(id),"summary":fields[2],"body":fields[7].trim_end_matches('\n'),
             "author":fields[3],"authored_at":fields[4],"committed_at":fields[5],"parents":fields[6].split_whitespace().collect::<Vec<_>>(),

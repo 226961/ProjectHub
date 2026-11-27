@@ -349,8 +349,26 @@ pub fn dispatch(
                     let path = path
                         .into_path()
                         .map_err(|e| AppError::storage(e.to_string()))?;
+                    use std::io::Write;
                     project_hub_core::paths::validate_export(root, &path)?;
-                    std::fs::write(path, body)?;
+                    let mut file = std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(path)
+                        .map_err(|e| {
+                            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                                AppError::new("BUSINESS_RULE", "目标文件已存在，请选择新文件名。")
+                            } else {
+                                e.into()
+                            }
+                        })?;
+                    file.write_all(body.as_bytes())
+                        .and_then(|_| file.sync_all())
+                        .map_err(|e| {
+                            AppError::storage(format!(
+                                "导出写入未完成，目标可能存在部分内容；请另选新文件名重试：{e}"
+                            ))
+                        })?;
                     json!(true)
                 }
             }

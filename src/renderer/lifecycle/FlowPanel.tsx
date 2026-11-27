@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useState} from 'react'
+import {useCallback,useEffect,useImperativeHandle,useState,type Ref} from 'react'
 import {executionOutcomeLabels} from '../../shared/lifecycle'
 import type {CoverageSummary,Execution,FlowDetail,Snapshot} from '../../shared/lifecycle'
 import type {HistoryEntry} from '../../shared/projects'
@@ -13,13 +13,16 @@ import {ExecutionGit,GitBaseline,VerificationGit} from './GitEvidence'
 import {HistoryRecord} from '../projects/HistoryRecord'
 import {ExecutionHistoryLayout} from './ExecutionHistoryLayout'
 import s from '../projects/workspace.module.css'
-export function FlowPanel({projectId,taskId,onClose,onChanged,onEditTask,onChangeStatus,initialSection='requirements',initialPurpose,history=[],targetExecutionId,readOnly=false,closeLabel='返回列表'}:{projectId:string;taskId:string;onClose:()=>void;onChanged?:()=>Promise<void>;onEditTask?:()=>void;onChangeStatus?:()=>void;initialSection?:TaskSection;initialPurpose?:RecordPurpose;history?:HistoryEntry[];targetExecutionId?:string;readOnly?:boolean;closeLabel?:string}){
+export interface FlowPanelHandle {requestClose:()=>void}
+export function FlowPanel({projectId,taskId,onClose,onChanged,onEditTask,onChangeStatus,initialSection='requirements',initialPurpose,history=[],targetExecutionId,readOnly=false,closeLabel='返回列表',panelRef}:{projectId:string;taskId:string;onClose:()=>void;onChanged?:()=>Promise<void>;onEditTask?:()=>void;onChangeStatus?:()=>void;initialSection?:TaskSection;initialPurpose?:RecordPurpose;history?:HistoryEntry[];targetExecutionId?:string;readOnly?:boolean;closeLabel?:string;panelRef?:Ref<FlowPanelHandle>}){
  const [flow,setFlow]=useState<FlowDetail|null>(null),[section,setSection]=useState<TaskSection>(initialSection)
  const [draft,setDraft]=useState(''),[saved,setSaved]=useState<Snapshot|null>(null),[message,setMessage]=useState(''),[error,setError]=useState('')
  const [actionBusy,setActionBusy]=useState(false),[recordBusy,setRecordBusy]=useState(false),[snapshotBusy,setSnapshotBusy]=useState(false),[recordDirty,setRecordDirty]=useState(false),[recordKey,setRecordKey]=useState(0)
  const key={project_id:projectId,task_id:taskId},busy=actionBusy||recordBusy||snapshotBusy,draftDirty=!!draft&&draft!==saved?.body
  const leave=useUnsavedChanges(draftDirty||recordDirty,busy),replaceDraft=useUnsavedChanges(draftDirty,busy)
  usePageNavigationBlock(draftDirty||recordDirty,busy)
+ // 供外层检验舱在 Escape 等快捷键触发时复用同一套未保存与保存中关闭保护。
+ useImperativeHandle(panelRef,()=>({requestClose:()=>{leave.request(onClose)}}),[leave,onClose])
  const recordState=useCallback((dirty:boolean,saving:boolean)=>{setRecordDirty(dirty);setRecordBusy(saving)},[])
  const snapshotState=useCallback((_dirty:boolean,saving:boolean)=>setSnapshotBusy(saving),[])
  useEffect(()=>{let active=true;void window.projectHub.flow.detail({project_id:projectId,task_id:taskId}).then(result=>{if(active){try{setFlow(unwrap(result))}catch(e){setError(String(e))}}}).catch(e=>{if(active)setError(String(e))});return()=>{active=false}},[projectId,taskId])

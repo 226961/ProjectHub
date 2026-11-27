@@ -41,7 +41,7 @@ export async function detectWebView2Version() {
 /**
  * 自动定位 msedgedriver.exe：
  * 1. 显式环境变量 PROJECT_HUB_EDGE_DRIVER；
- * 2. 当前仓库与相邻原仓库 artifacts/tmp/tauri/tools 下匹配本机 WebView2 主版本的 edge-* 目录；
+ * 2. 当前仓库 artifacts/tmp/tauri/tools 下匹配本机 WebView2 主版本的 edge-* 目录；
  * 3. PATH 中的 msedgedriver.exe。
  */
 export async function resolveEdgeDriver(root) {
@@ -52,7 +52,6 @@ export async function resolveEdgeDriver(root) {
   const major = webviewVersion?.split('.')[0]
   const toolRoots = [
     join(root, 'artifacts/tmp/tauri/tools'),
-    resolve(root, '../ProjectHub/artifacts/tmp/tauri/tools'),
   ]
   const candidates = []
   for (const toolsDir of toolRoots) {
@@ -89,11 +88,10 @@ export async function resolveEdgeDriver(root) {
   )
 }
 
-/** 自动定位 tauri-driver.exe（优先当前仓库 tools/bin，其次相邻目录与 PATH）。 */
+/** 自动定位 tauri-driver.exe（优先当前仓库 tools/bin，其次 PATH）。 */
 export async function resolveTauriDriver(root) {
   const localCandidates = [
     join(root, 'artifacts/tmp/tauri/tools/bin/tauri-driver.exe'),
-    resolve(root, '../ProjectHub/artifacts/tmp/tauri/tools/bin/tauri-driver.exe'),
   ]
   for (const candidate of localCandidates) {
     if (existsSync(candidate)) return candidate

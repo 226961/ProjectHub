@@ -51,7 +51,7 @@ async function ensureLiveNotRunning() {
   }
 }
 
-/** 升级正式版前自动备份现有 live 库（含 WAL/SHM）并留存旧版 EXE 副本。 */
+/** 升级正式版前自动备份现有 live 库（含 WAL/SHM/journal）并留存旧版 EXE 副本。 */
 async function promoteCandidateToLive() {
   await access(executable)
   await ensureLiveNotRunning()
@@ -61,12 +61,27 @@ async function promoteCandidateToLive() {
   const liveDb = join(liveDbDir, 'project-hub.sqlite')
   let backedUpDb = false
   if (existsSync(liveDb)) {
+    const cliForBackup = existsSync(candidateCli) ? candidateCli : liveCli
+    if (!existsSync(cliForBackup)) {
+      throw new Error('缺少可用于一致性备份的 projecthub-cli.exe，请先执行 npm run build。')
+    }
     await mkdir(backupRoot, { recursive: true })
-    for (const suffix of ['', '-wal', '-shm']) {
-      const source = `${liveDb}${suffix}`
-      if (existsSync(source)) {
-        await copyFile(source, join(backupRoot, `project-hub.sqlite${suffix}`))
-      }
+    const backupFile = join(backupRoot, 'project-hub.sqlite')
+    const { stdout } = await execFileAsync(
+      cliForBackup,
+      [
+        '--projecthub-root',
+        root,
+        '--profile',
+        'live',
+        'system:snapshot',
+        JSON.stringify({ target: backupFile }),
+      ],
+      { windowsHide: true, timeout: 60000 },
+    )
+    const parsed = JSON.parse(stdout.trim())
+    if (!parsed?.ok) {
+      throw new Error(`升级前一致性备份失败：${parsed?.error?.message ?? stdout}`)
     }
     backedUpDb = true
   }

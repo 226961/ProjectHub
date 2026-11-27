@@ -212,7 +212,7 @@ pub fn recover_interrupted(file: &Path) -> AppResult<()> {
         .file_name()
         .ok_or_else(|| AppError::storage("数据库文件名无效"))?
         .to_string_lossy();
-    for suffix in ["", "-wal", "-shm"] {
+    for suffix in ["", "-wal", "-shm", "-journal"] {
         let source = parent.join(format!("{name}{suffix}"));
         if source.exists() {
             fs::rename(&source, quarantine.join(format!("{name}{suffix}")))?;

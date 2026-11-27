@@ -176,6 +176,13 @@ fn preview(conn:&Connection,project_id:String,text:&str,is_markdown:bool,filenam
     let hash=format!("{:x}",Sha256::digest(serde_json::to_vec(&plan)?));
     let project=c::project(conn,&project_id)?;
     let duplicate=existing(conn,&project_id,&hash)?.is_some();
+    if !duplicate && !plan.phases.is_empty() {
+        let next_pos=next_phase_position(conn,&project_id)?;
+        let last_pos=next_pos.saturating_add(plan.phases.len() as i64 - 1);
+        if last_pos>100000 {
+            return Err(AppError::invalid("当前项目阶段顺序已接近上限 100000，无法继续追加导入新阶段。"));
+        }
+    }
     let mut warnings=Vec::new();
     if duplicate {warnings.push("该项目已导入同一计划，不会重复创建。");}
     if project["status"]=="ARCHIVED" {warnings.push("目标已归档；导入不恢复项目、不改变主线或历史摘要。");}
@@ -185,6 +192,11 @@ fn preview(conn:&Connection,project_id:String,text:&str,is_markdown:bool,filenam
     let token=c::new_id();
     let result=json!({"token":token,"project_id":project_id,"project_name":project["name"],"project_status":project["status"],"revision":project["revision"],"filename":filename,"content_hash":hash,"duplicate":duplicate,"task_count":count,"plan":plan,"warnings":warnings});
     Ok((Preview{token,project_id,revision:project["revision"].as_i64().unwrap_or_default(),plan,hash,expires:Instant::now()+Duration::from_secs(900)},result))
+}
+
+/// 计算导入计划追加阶段时的起始顺序，确保预览与确认规则一致。
+fn next_phase_position(conn:&Connection,project_id:&str)->AppResult<i64> {
+    Ok(conn.query_row("SELECT coalesce(max(position),-1)+1 FROM project_phases WHERE project_id=?1",[project_id],|row|row.get(0))?)
 }
 
 /// 查找同项目同内容的历史，而不是跨项目或按任务名称去重。
@@ -205,7 +217,7 @@ pub fn confirm(conn:&mut Connection, pending:Option<&Preview>, raw:Value)->AppRe
         let project=c::project(tx,&input.project_id)?;
         c::revision(project["revision"].as_i64().unwrap_or_default(),Some(preview.revision))?;
         if let Some(mut result)=existing(tx,&input.project_id,&preview.hash)? {result["duplicate"]=json!(true);return Ok(result);}
-        let mut position:i64=tx.query_row("SELECT coalesce(max(position),-1)+1 FROM project_phases WHERE project_id=?1",[&input.project_id],|row|row.get(0))?;
+        let mut position=next_phase_position(tx,&input.project_id)?;
         let (mut phases,mut tasks)=(Vec::new(),Vec::new());
         for phase in &preview.plan.phases {
             let id=projects::create_plan_phase(tx,&input.project_id,json!({"name":phase.name,"goal":phase.goal,"position":position}),&input.request_id)?;

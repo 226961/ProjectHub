@@ -169,6 +169,20 @@ pub fn execute_on_service(service: &mut Service, channel: &str, input: Value) ->
                 "databasePath": service.database.file.to_string_lossy(),
             }))
         }
+        "system:snapshot" => {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct SnapshotTarget {
+                target: String,
+            }
+            let req: SnapshotTarget = crate::common::object(input)?;
+            let target = std::path::PathBuf::from(&req.target);
+            if !target.is_absolute() {
+                return Err(AppError::invalid("快照目标路径必须为绝对路径"));
+            }
+            service.database.snapshot(&target)?;
+            Ok(json!({ "target": target.to_string_lossy() }))
+        }
         "data:git" => {
             #[derive(serde::Deserialize)]
             #[serde(deny_unknown_fields)]
