@@ -26,7 +26,7 @@
 
 本机切换记录、备份位置、包校验值、旧分支状态和历史验收材料仅由维护者本地归档，不属于公开构建或贡献前提。
 
-本项目沿用 master 作为主分支，不为命名偏好强制改名。以后若明确统一为 main，再单独修改相关配置和文档。下面的命令默认在 Windows PowerShell 执行。
+本项目沿用 main 作为主分支；若团队或历史副本存在其他默认分支名，以当前仓库实际分支为准。下面的命令默认在 Windows PowerShell 执行。
 
 目录原则：
 
@@ -92,7 +92,7 @@ git remote -v
 
 | 分支 | 约定 |
 | --- | --- |
-| master（主分支） | 保存已完成相应验证、可继续开发的基线；有应用后保持核心功能可运行 |
+| main（主分支） | 保存已完成相应验证、可继续开发的基线；有应用后保持核心功能可运行 |
 | codex/<任务短名> | Codex 创建的默认任务分支，例如 codex/a-project-registration |
 | codex/fix-<问题短名> | 修复分支，例如 codex/fix-backup-restore |
 | 其他已有任务分支 | 沿用明确约定，不为前缀强制改名 |
@@ -116,7 +116,7 @@ git remote -v
 以下各块按顺序、逐步执行，不作为一键脚本；任一命令失败都停下来检查，不盲目继续。先确保工作区干净，且首次提交已完成。
 
 ```powershell
-$BaseBranch = 'master'
+$BaseBranch = 'main'
 $TaskBranch = 'codex/a-project-registration' # 换成实际任务名
 
 git switch $BaseBranch
@@ -169,12 +169,12 @@ git status --short
 已有 origin 且工作区干净时，可在主分支显式同步：
 
 ```powershell
-git switch master
+git switch main
 git fetch origin
-git merge --ff-only origin/master
+git merge --ff-only origin/main
 ```
 
-首次向空远程推送时可能没有 origin/master，不能照搬上面的合并命令。首次推送主分支使用 git push -u origin master，前提是远程和待上传内容已确认。
+首次向空远程推送时可能没有 origin/main，不能照搬上面的合并命令。首次推送主分支使用 git push -u origin main，前提是远程和待上传内容已确认。
 
 已存在的任务分支需要推送时，先确认当前分支和目标，再执行 git push -u origin codex/实际任务名；这里的任务名必须替换，不能原样复制。只推本次获准的分支，不使用 --all、--mirror 或隐式上传全部标签。
 
@@ -185,7 +185,7 @@ git merge --ff-only origin/master
 任务验证完成、工作区干净、获准合并后：
 
 ```powershell
-git switch master
+git switch main
 git merge --ff-only codex/a-project-registration
 ```
 
@@ -195,10 +195,10 @@ git merge --ff-only codex/a-project-registration
 
 ```powershell
 git switch codex/a-project-registration
-git merge master
+git merge main
 # 若发生冲突：逐项理解并解决，暂存解决后的文件，再 git merge --continue。
 # 验证受影响内容，确认合并已经完成，再执行下面两行。
-git switch master
+git switch main
 git merge --ff-only codex/a-project-registration
 ```
 
@@ -228,7 +228,7 @@ git merge --ff-only codex/a-project-registration
 ```powershell
 git tag -a v0.1.0 -m 'Project Hub v0.1.0'
 # 确认分支推送目标后先推送发布提交，再仅推送本次标签。
-git push origin master
+git push origin main
 git push origin v0.1.0
 ```
 
