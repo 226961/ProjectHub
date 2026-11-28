@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod desktop;
+mod eval_bridge;
 
 use project_hub_core::{
     database::Database,
@@ -66,6 +67,9 @@ async fn project_hub_invoke(
             let version:String=service.database.connection()?.query_row("SELECT sqlite_version()",[],|r|r.get(0))?;
             let schema:i64=service.database.connection()?.pragma_query_value(None,"user_version",|r|r.get(0))?;
             return Ok(json!({"appVersion":handle.package_info().version.to_string(),"runtime":"tauri","runtimeVersion":tauri::VERSION,"webviewVersion":tauri::webview_version().ok(),"sqliteVersion":version,"schemaVersion":schema,"databasePath":service.database.file.to_string_lossy(),"packaged":!tauri::is_dev()}));
+        }
+        if channel == "system:eval-report" {
+            return crate::eval_bridge::get_eval_report(&state.root).map_err(|e| AppError::storage(e));
         }
         if channel == "flow:ai-check" {
             // 单独限制模型并发，不占用业务 Service 锁等待子进程。
