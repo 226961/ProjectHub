@@ -31,6 +31,12 @@ jobs:
           enable-cache: true
           cache-dependency-glob: python/uv.lock
 
+      - name: Cache BGE-M3 model
+        uses: actions/cache@v4
+        with:
+          path: D:/project/model/bge-m3
+          key: bge-m3-model-v1
+
       - name: Python tests & Eval smoke
         working-directory: python
         run: |
