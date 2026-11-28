@@ -257,6 +257,24 @@ pub fn compare_commits(directory: Option<&str>, before: &str, after: &str) -> Re
     Ok(json!({"before_commit":before,"after_commit":after,"files":files,"stats":stats,"truncated":truncated}))
 }
 
+/// 为尚未保存的执行读取暂存区相对 HEAD 的统计。不比较工作区文件，避免触发仓库配置的 clean 过滤器。
+pub(crate) fn compare_index(directory: Option<&str>) -> Result<Value, GitFailure> {
+    let path = Path::new(directory.filter(|value| !value.is_empty()).ok_or(GitFailure::Io)?);
+    let deadline = Instant::now() + GIT_TIMEOUT;
+    let head = run_command(git_command(path, &["rev-parse", "--verify", "HEAD"]), deadline)?;
+    let head = head.trim();
+    if !valid_commit_id(head) { return Err(GitFailure::Io); }
+    let output = run_command(git_command(path, &["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--numstat", "-z", head, "--"]), deadline)?;
+    let (mut files, stats) = parse_numstat_entries(output.split('\0'));
+    if files.is_empty() {
+        return Ok(json!({"diff":null,"message":"暂存区没有相对 HEAD 的变更；未读取未暂存文件，不能据此判断没有改动。"}));
+    }
+    let truncated = files.len() > MAX_WORKTREE_FILES;
+    files.truncate(MAX_WORKTREE_FILES);
+    Ok(json!({"diff":{"before_commit":head,"files":files,"stats":stats,"truncated":truncated},
+        "message":"仅统计核对时的暂存区改动；不含未暂存文件或历史提交。"}))
+}
+
 fn worktree<F>(directory: &Path, execute: &mut F) -> Result<Value, GitFailure>
 where F: FnMut(&Path, &[&str]) -> Result<String, GitFailure> {
     let output = execute(directory, &["status", "--porcelain=v1", "-z", "--untracked-files=normal"])?;

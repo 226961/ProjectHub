@@ -17,6 +17,7 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 struct Backend {
     service: Mutex<Service>,
+    ai_slot: Mutex<()>,
     active: AtomicUsize,
     root: std::path::PathBuf,
     _instance_guard: desktop::InstanceGuard,
@@ -66,6 +67,15 @@ async fn project_hub_invoke(
             let schema:i64=service.database.connection()?.pragma_query_value(None,"user_version",|r|r.get(0))?;
             return Ok(json!({"appVersion":handle.package_info().version.to_string(),"runtime":"tauri","runtimeVersion":tauri::VERSION,"webviewVersion":tauri::webview_version().ok(),"sqliteVersion":version,"schemaVersion":schema,"databasePath":service.database.file.to_string_lossy(),"packaged":!tauri::is_dev()}));
         }
+        if channel == "flow:ai-check" {
+            // 单独限制模型并发，不占用业务 Service 锁等待子进程。
+            let _slot = state.ai_slot.try_lock().map_err(|_| AppError::new("AI_BUSY", "已有 AI 核对正在进行，请稍后再试；仍可正常保存。"))?;
+            return desktop::check_evidence(&state.root, &state.service, input);
+        }
+        if channel == "context:retrieve" {
+            let _slot = state.ai_slot.try_lock().map_err(|_| AppError::new("AI_BUSY", "已有 AI 检索正在进行，请稍后再试。"))?;
+            return desktop::retrieve_context(&state.root, &state.service, input);
+        }
         if let Some(value)=desktop::dispatch(&window,&handle,&state.root,&state.service,&channel,&input)? {return Ok(value);}
         let mut service=state.service.lock().map_err(|_|AppError::storage("数据库连接状态异常，请退出后重试"))?;
         service.dispatch(&channel,input)
@@ -108,6 +118,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let database = Database::open(&paths.database_path())?;
             app.manage(Backend {
                 service: Mutex::new(Service::new(database)),
+                ai_slot: Mutex::new(()),
                 active: AtomicUsize::new(0),
                 root: paths.root.clone(),
                 _instance_guard: instance_guard,

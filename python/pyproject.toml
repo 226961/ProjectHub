@@ -1,0 +1,18 @@
+[project]
+name = "projecthub-ai"
+version = "0.1.0"
+description = "ProjectHub 大模型能力轻量子模块（结构化证据核对与混合检索）"
+requires-python = ">=3.11"
+dependencies = [
+    "openai>=1.0.0",
+    "pydantic>=2.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

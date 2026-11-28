@@ -1,3 +1,6 @@
+pub mod ai_evidence;
+pub mod ai_worker;
+pub mod retrieval;
 pub mod cli;
 pub mod closeout;
 pub mod common;

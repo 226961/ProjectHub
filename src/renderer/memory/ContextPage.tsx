@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
-import type {ContextDraft,ContextSnapshot,SessionIndex} from '../../shared/memory'
+import type {ContextDraft,ContextSnapshot,RetrievedContextItem,SessionIndex} from '../../shared/memory'
 import {FormPanel} from '../projects/FormPanel'
 import {RecordExports} from '../projects/TransferPanel'
 import {useUnsavedChanges} from '../ui/UnsavedChanges'
@@ -8,6 +8,7 @@ import {NativeAction,ReadFeedback} from './Feedback'
 import {formatDate,idleForm,memoryResult,useLatestResource,type FormCallbacks} from './state'
 import s from '../projects/workspace.module.css'
 import styles from './ContextPage.module.css'
+import {ContextRetrieval} from './ContextRetrieval'
 
 export interface ContextOverview {
  phaseName?:string|null
@@ -66,7 +67,7 @@ export function ContextResume({projectId,overview,sessions,sessionLoading,sessio
 }
 
 export function ContextPage({projectId,onUpdated,overview,refreshToken}:{projectId:string;onUpdated?:()=>Promise<void>;overview?:ContextOverview;refreshToken?:string|number}){
- const [form,setForm]=useState(idleForm),[selectedId,setSelectedId]=useState<string|null>(null),[savedId,setSavedId]=useState<string|null>(null),[dismissed,setDismissed]=useState(false),[message,setMessage]=useState('')
+ const [form,setForm]=useState(idleForm),[selectedId,setSelectedId]=useState<string|null>(null),[savedId,setSavedId]=useState<string|null>(null),[dismissed,setDismissed]=useState(false),[message,setMessage]=useState(''),[retrieved,setRetrieved]=useState<RetrievedContextItem[]>([])
  const draftRead=useCallback(()=>window.projectHub.context.draft({project_id:projectId}),[projectId])
  const listRead=useCallback(()=>window.projectHub.context.list({project_id:projectId}),[projectId])
  const sessionRead=useCallback(()=>window.projectHub.memory.sessions({project_id:projectId,keyword:''}),[projectId])
@@ -79,6 +80,12 @@ export function ContextPage({projectId,onUpdated,overview,refreshToken}:{project
  const draft=useLatestResource(draftRead),history=useLatestResource(listRead),sessions=useLatestResource(sessionRead),original=useLatestResource(snapshotRead)
  const leave=useUnsavedChanges(form.dirty,form.busy)
  usePageNavigationBlock(form.dirty,form.busy)
+ const contextDraft=useMemo(()=>{
+  if(!draft.data||!retrieved.length)return draft.data
+  const section=`\n\n## 检索关联历史\n${retrieved.map(item=>`- ${item.title}（${item.source_type}:${item.source_id}）\n${item.content}`).join('\n\n')}\n`
+  if(draft.data.body.length+section.length>150000)return draft.data
+  return {...draft.data,body:draft.data.body+section,source_refs:Array.from(new Set([...draft.data.source_refs,...retrieved.map(item=>`${item.source_type}:${item.source_id}`)]))}
+ },[draft.data,retrieved])
  const formState=useCallback((dirty:boolean,busy:boolean)=>setForm({dirty,busy}),[])
  // 同页上方记忆/问题/会话保存后 refreshToken 变化：在用户尚未勾选确认且空闲时自动同步停点与恢复草稿。
  const lastToken=useRef(refreshToken)
@@ -101,8 +108,10 @@ export function ContextPage({projectId,onUpdated,overview,refreshToken}:{project
   <section className={s.section} aria-label="上下文恢复"><div className={s.titleRow}><div><h2>上下文恢复</h2><p className={s.muted}>核对恢复正文中的事实、规则建议和未确认信息，再保存本次上下文。</p></div><button type="button" className={s.secondary} disabled={draft.loading||form.busy} onClick={regenerate}>重新生成恢复草稿</button></div>
    <div className={styles.layout}>
     <ContextResume projectId={projectId} overview={overview} sessions={sessions.data} sessionLoading={sessions.loading} sessionError={sessions.error} onRetry={sessions.reload}/>
-    <section className={styles.panel} aria-label="后端原文草稿"><div className={styles.panelHeader}><div><h2>后端原文草稿</h2><p>以下内容完整来自后端生成结果；来源仅展开核对，不在前端裁剪或改写。</p></div></div><ReadFeedback loading={draft.loading} error={draft.error} label="生成恢复草稿" onRetry={regenerate}/>{!draft.loading&&!draft.error&&draft.data&&<ContextContent content={draft.data}/>}</section>
+    <section className={styles.panel} aria-label="后端原文草稿"><div className={styles.panelHeader}><div><h2>后端原文草稿</h2><p>以下内容完整来自后端生成结果；来源仅展开核对，不在前端裁剪或改写。</p></div></div><ReadFeedback loading={draft.loading} error={draft.error} label="生成恢复草稿" onRetry={regenerate}/>{!draft.loading&&!draft.error&&contextDraft&&<ContextContent content={contextDraft}/>}</section>
    </div>
+   <ContextRetrieval projectId={projectId} onInsert={item=>{setRetrieved(previous=>previous.some(entry=>entry.source_type===item.source_type&&entry.source_id===item.source_id)?previous:[...previous,item]);setDraft(current=>current?{...current,body:`${current.body}\n\n## 检索关联历史\n- ${item.title}\n${item.content}`,source_refs:[...new Set([...current.source_refs,`${item.source_type}:${item.source_id}`])]}:current)}}/>
+   {retrieved.length>0&&<p className={s.muted}>已将 {retrieved.length} 条历史片段追加到草稿，可在下方核对后保存。</p>}
   </section>
   <ContextSaveFeedback message={message}/>
   {!draft.loading&&!draft.error&&draft.data&&!savedId&&!dismissed&&<ContextConfirmation key={`${projectId}:${draft.attempt}`} projectId={projectId} draft={draft.data} onCancel={cancel} onSaved={saved} onStateChange={formState}/>}

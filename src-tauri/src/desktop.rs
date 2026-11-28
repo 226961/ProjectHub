@@ -62,6 +62,31 @@ fn lock_service(service: &Mutex<Service>) -> AppResult<std::sync::MutexGuard<'_,
         .map_err(|_| AppError::storage("数据库连接状态异常，请退出后重试"))
 }
 
+/// 生成只读快照后释放 Service 锁，完成 Git/模型调用后再确认结果仍对应当前任务修订。
+pub fn check_evidence(root: &Path, service_lock: &Mutex<Service>, raw: Value) -> AppResult<Value> {
+    let input = project_hub_core::ai_evidence::CheckInput::parse(raw)?;
+    let context = {
+        let service = lock_service(service_lock)?;
+        input.capture(service.database.connection()?)?
+    };
+    let result = project_hub_core::ai_worker::check(root, context.into_request())?;
+    let service = lock_service(service_lock)?;
+    input.current_task(service.database.connection()?)?;
+    Ok(result)
+}
+
+/// 锁内同步索引并召回候选，放锁执行 Python 混排，再按哈希条件短锁缓存新向量。
+pub fn retrieve_context(root: &Path, service_lock: &Mutex<Service>, raw: Value) -> AppResult<Value> {
+    let prepared = {
+        let service = lock_service(service_lock)?;
+        project_hub_core::retrieval::prepare(service.database.connection()?, raw)?
+    };
+    let request = project_hub_core::retrieval::worker_request(&prepared);
+    let result = project_hub_core::ai_worker::run_module(root, "retrieve-context", request)?;
+    let mut service = lock_service(service_lock)?;
+    project_hub_core::retrieval::finish(service.database.connection_mut()?, prepared, result)
+}
+
 /// 分派桌面端原生交互与只读 Git 命令。
 /// 原生文件/目录弹窗、系统确认框、剪贴板写入以及外部 Git 子进程全部在数据库互斥锁外执行，
 /// 避免弹窗等待或外部进程期间阻塞其他 IPC 请求；数据库读写仍在短持锁内完成。

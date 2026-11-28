@@ -31,6 +31,7 @@ impl Service {
         }
         match channel {
             "memory:detail" | "memory:save" | "memory:issue-save" | "memory:sessions" | "memory:session-save" => crate::memory::dispatch(self.database.connection_mut()?, channel, input),
+            "context:retrieve" => Err(AppError::invalid("混合检索必须通过桌面放锁入口调用")),
             "context:draft" | "context:save" | "context:list" | "context:detail" => crate::context::dispatch(self.database.connection_mut()?, channel, input),
             "history:tasks" | "history:executions" | "history:pending-acceptance" => crate::history::dispatch(self.database.connection()?, channel, input),
             "supervision:detail" | "supervision:path-save" | "supervision:path-check" => crate::supervision::dispatch(self.database.connection_mut()?, channel, input),
@@ -113,7 +114,7 @@ pub const CHANNELS: &[&str] = &[
     "flow:git-baseline", "flow:git-compare", "flow:commit-link", "flow:verification-relation",
     "flow:git-observe", "flow:git-review", "flow:fingerprint-pick", "flow:fingerprint-check",
     "memory:detail", "memory:save", "memory:issue-save", "memory:sessions", "memory:session-save", "memory:session-copy",
-    "context:draft", "context:save", "context:list", "context:detail", "context:copy", "context:export", "history:tasks",
+    "context:draft", "context:save", "context:list", "context:detail", "context:retrieve", "context:copy", "context:export", "history:tasks",
     "flow:references-copy",
     "history:executions",
     "history:pending-acceptance",

@@ -1,5 +1,8 @@
 import {useState} from 'react'
-import {executionOutcomeLabels,type FlowDetail} from '../../shared/lifecycle'
+import {executionOutcomeLabels,type EvidenceCheckInput,type FlowDetail} from '../../shared/lifecycle'
+import type {RetrievedContextItem,RetrievedContextSelection} from '../../shared/memory'
+import {ContextRetrieval} from '../memory/ContextRetrieval'
+import {EvidenceCheckPanel} from './EvidenceCheckPanel'
 import {taskStatusLabels} from '../../shared/projects'
 import {FormPanel,TextField,unwrap,type ConflictComparison} from '../projects/FormPanel'
 import s from '../projects/workspace.module.css'
@@ -13,6 +16,19 @@ export function ResultForm({flow:initialFlow,onClose,onSaved,onStateChange,initi
  const key={project_id:flow.task.project_id,task_id:flow.task.id}
  const [executionId,setExecutionId]=useState(initialPurpose==='verification'||initialPurpose==='acceptance'?eligible[0]?.id??'':''),[actor,setActor]=useState(''),[outcome,setOutcome]=useState(''),[summary,setSummary]=useState(''),[state,setState]=useState(''),[snapshotId,setSnapshotId]=useState('')
  const [gitStateBusy,setGitStateBusy]=useState(false),[gitStateHint,setGitStateHint]=useState('')
+ const [retrievedSelection,setRetrievedSelection]=useState<RetrievedContextSelection[]>([])
+ const [retrievalQuery,setRetrievalQuery]=useState(''),[allowRemoteEmbedding,setAllowRemoteEmbedding]=useState(false),[retrievalBusy,setRetrievalBusy]=useState(false),[retrievalError,setRetrievalError]=useState(''),[retrievalContext,setRetrievalContext]=useState<RetrievedContextItem[]>([])
+ async function retrieveEvidenceContext(){
+  if(retrievalBusy||!retrievalQuery.trim())return
+  setRetrievalBusy(true);setRetrievalError('');setRetrievalContext([]);setRetrievedSelection([])
+  try{const result=unwrap(await window.projectHub.context.retrieve({project_id:key.project_id,task_id:key.task_id,query:retrievalQuery.trim(),allow_remote_embedding:allowRemoteEmbedding,source_types:['memory','issue','decision','task','snapshot'],token_budget:800,top_k:12}));setRetrievalContext(result.items)}
+  catch(error){setRetrievalError(error instanceof Error?error.message:'检索失败，请稍后重试。')}
+  finally{setRetrievalBusy(false)}
+ }
+ function addRetrievedContext(item:RetrievedContextItem){
+  setRetrievedContext(previous=>previous.some(entry=>entry.source_type===item.source_type&&entry.source_id===item.source_id)?previous:[...previous,item])
+  setRetrievedSelection(previous=>previous.some(entry=>entry.source_type===item.source_type&&entry.source_id===item.source_id)?previous:[...previous,{source_type:item.source_type,source_id:item.source_id,content_hash:item.content_hash}].slice(0,12))
+ }
  /** 从项目绑定的 Git 仓库只读获取当前分支/提交与工作区标记，填入“代码或文档状态”减少手抄。 */
  async function fillGitState(){
   if(gitStateBusy)return
@@ -72,6 +88,15 @@ export function ResultForm({flow:initialFlow,onClose,onSaved,onStateChange,initi
   ],apply:()=>setReviewedFlow(latest)}
  }
  const payload={...key,expected_revision:flow.task.revision,execution_id:newExecution?null:executionId||null,execution:!newExecution?null:{actor,outcome,state,summary,snapshot_id:snapshotId||null},verification:hasVerification?{method,scope,command,state:execution?.state??state,passed:verificationResult==='PASS',covers_scope:covers,notes,references,resolves}:null,acceptance:hasAcceptance?{passed:decision==='PASS',notes:acceptanceNotes,verification_ids:[]}:null}
+ // 核对只发送证据字段，空结论不能被当成已验证失败；人工验收草稿不进入模型。
+ const checkExecution:EvidenceCheckInput['execution']=actor.trim()&&summary.trim()&&state.trim()&&(outcome==='SUCCESS'||outcome==='FAILED'||outcome==='INTERRUPTED')?{actor,outcome,summary,state}:null
+ const evidenceInput:EvidenceCheckInput|null=hasVerification&&scope.trim()&&notes.trim()&&
+  (verificationResult==='PASS'||verificationResult==='FAIL')&&(method==='MANUAL'||method==='TEST'||method==='BUILD')&&
+  (newExecution?checkExecution:execution)?{
+  ...key,expected_revision:flow.task.revision,execution_id:newExecution?null:executionId,
+  execution:newExecution?checkExecution:null,
+  verification:{method,scope,command,passed:verificationResult==='PASS',covers_scope:covers,notes,references},
+ }:null
  return   <FormPanel heading="h2" title="登记结果" guardCancel={false} onStateChange={onStateChange} disabled={acceptanceUnavailable||missingTarget||unsubmitted||staleResolves.length>0||staleSnapshot||requiresReopen} dirtyValues={dirtyValues} onCancel={onClose} onSaved={onSaved} payload={payload} save={request_id=>window.projectHub.flow.record({...payload,request_id} as Parameters<typeof window.projectHub.flow.record>[0])} readReceipt={request_id=>window.projectHub.flow.recordReceipt({...key,request_id})} onConflict={reviewConflict} label="保存结果记录">
    <label>登记目的<select aria-label="登记目的" value={purpose} onChange={e=>changePurpose(e.target.value as RecordPurpose)}><option value="execution">登记执行结果</option><option value="verification">补充实际验证</option><option value="acceptance">作出人工验收</option><option value="combined">组合登记（一次提交）</option></select></label>
    <p className={s.muted}>只登记本次实际完成的事项。执行成功不等于验证通过或人工验收。</p>
@@ -86,6 +111,7 @@ export function ResultForm({flow:initialFlow,onClose,onSaved,onStateChange,initi
    {newExecution?<><TextField label="执行者或工具（必填）" value={actor} onChange={setActor} required maxLength={200}/><label>执行结果（必选）<select aria-label="执行结果（必选）" required value={outcome} onChange={e=>setOutcome(e.target.value)}><option value="">请选择实际结果</option><option value="SUCCESS">成功</option><option value="FAILED">失败</option><option value="INTERRUPTED">中断</option></select></label><TextField label="结果摘要（必填）" value={summary} onChange={setSummary} required multiline maxLength={20000}/><TextField label="代码或文档状态（必填）" value={state} onChange={setState} required maxLength={5000}/><div className={s.actions}><button type="button" className={s.secondary} disabled={gitStateBusy} onClick={()=>void fillGitState()}>{gitStateBusy?'正在读取仓库状态…':'读取当前 Git 提交'}</button>{gitStateHint&&<span className={s.muted}>{gitStateHint}</span>}</div><label>使用的交接快照<select aria-label="使用的交接快照" value={snapshotId} onChange={e=>setSnapshotId(e.target.value)}><option value="">未记录交接内容</option>{staleSnapshot&&<option value={snapshotId} disabled>原快照已不可用</option>}{flow.snapshots.map(s=><option key={s.id} value={s.id}>{s.id.slice(0,8)} · {s.created_at}</option>)}</select></label></>:<p className={s.muted}>所针对状态：{execution?.state}。只允许当前轮次、当前成功执行推进状态。</p>}
    {purpose==='combined'&&<label className={s.check}><input type="checkbox" checked={hasVerification} onChange={e=>setHasVerification(e.target.checked)}/>本次登记实际验证</label>}
    {hasVerification&&<><label>验证方式<select aria-label="验证方式" value={method} onChange={e=>setMethod(e.target.value)}><option value="MANUAL">人工检查</option><option value="TEST">测试</option><option value="BUILD">构建</option></select></label><TextField label="验证范围（必填）" value={scope} onChange={setScope} required multiline maxLength={5000}/><TextField label="实际命令（可选）" value={command} onChange={setCommand} maxLength={5000}/><label>验证结论（必选）<select aria-label="验证结论（必选）" value={verificationResult} onChange={e=>setVerificationResult(e.target.value)} required><option value="">请选择实际结论</option><option value="PASS">通过</option><option value="FAIL">失败</option></select></label><label className={s.check}><input type="checkbox" checked={covers} onChange={e=>setCovers(e.target.checked)}/>此验证覆盖本次任务的全部验收范围</label><TextField label="实际观察与验证说明（必填）" value={notes} onChange={setNotes} required multiline maxLength={10000}/><TextField label="证据引用（可选，不复制外部文件）" value={references} onChange={setReferences} multiline maxLength={10000}/>{openFailures.map(v=><label className={s.check} key={v.id}><input type="checkbox" checked={resolves.includes(v.id)} onChange={e=>setResolves(e.target.checked?[...resolves,v.id]:resolves.filter(id=>id!==v.id))}/>本次复核解决失败：{v.scope}</label>)}</>}
+   {hasVerification&&<><ContextRetrieval projectId={key.project_id} taskId={key.task_id} onInsert={addRetrievedContext}/>{retrievalContext.length>0&&<fieldset><legend>选择随 AI 核对发送的历史片段</legend>{retrievalContext.map(item=><label className={s.check} key={`${item.source_type}:${item.source_id}`}><input type="checkbox" checked={retrievedSelection.some(selected=>selected.source_type===item.source_type&&selected.source_id===item.source_id)} onChange={event=>setRetrievedSelection(previous=>event.target.checked?[...previous,{source_type:item.source_type,source_id:item.source_id,content_hash:item.content_hash}].slice(0,6):previous.filter(selected=>selected.source_id!==item.source_id||selected.source_type!==item.source_type))}/>{item.title}<span className={s.pre}>{item.content}</span></label>)}</fieldset>}<EvidenceCheckPanel input={evidenceInput} retrievedContext={retrievedSelection}/></>}
    {purpose==='combined'&&<label className={s.check}><input type="checkbox" checked={hasAcceptance} onChange={e=>setHasAcceptance(e.target.checked)}/>本人现在作出人工验收决定</label>}
    {hasAcceptance&&<><p className={s.warning}>验收会关联本执行的有效验证。通过后清除已完成任务的关注关系；不通过则回到新一轮进行中，旧记录保留。</p><label>人工验收决定（必选）<select aria-label="人工验收决定（必选）" required value={decision} onChange={e=>setDecision(e.target.value)}><option value="">请选择本人的决定</option><option value="PASS">通过</option><option value="FAIL">不通过</option></select></label><TextField label="验收依据或不通过原因（必填）" value={acceptanceNotes} onChange={setAcceptanceNotes} required multiline maxLength={10000}/></>}
   </FormPanel>

@@ -12,7 +12,7 @@ use std::{
 use uuid::Uuid;
 
 pub const APPLICATION_ID: i64 = 0x50485542;
-pub const SCHEMA_VERSION: i64 = 10;
+pub const SCHEMA_VERSION: i64 = 11;
 const DEFAULT_LOCK_TIMEOUT: Duration = Duration::from_millis(1500);
 
 pub const MIGRATIONS: [&str; SCHEMA_VERSION as usize] = [
@@ -26,6 +26,7 @@ pub const MIGRATIONS: [&str; SCHEMA_VERSION as usize] = [
     include_str!("../migrations/008.sql"),
     include_str!("../migrations/009.sql"),
     include_str!("../migrations/010.sql"),
+    include_str!("../migrations/011.sql"),
 ];
 
 /// 跨进程数据库锁模式：普通读写共享 `Shared`，初始化/升级/崩溃恢复/整库替换独占 `Exclusive`。
@@ -224,6 +225,10 @@ pub fn inspect(conn: &Connection, allow_empty: bool) -> AppResult<i64> {
         let invalid: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM plan_imports i JOIN mutation_requests m ON m.request_id=i.request_id WHERE m.operation<>'plan.import' OR json_extract(m.payload,'$.project_id')<>i.project_id OR json_extract(m.result,'$.id')<>i.id)", [], |r| r.get(0))?;
         if invalid { return Err(AppError::storage("计划导入回执关联不完整")); }
         if conn.prepare("PRAGMA foreign_key_check")?.query([])?.next()?.is_some() { return Err(AppError::storage("计划导入数据关联完整性检查失败")); }
+    }
+    if version >= 11 {
+        conn.prepare("SELECT doc_id,project_id,source_type,source_id,title,content,content_hash,embedding_model,embedding_json,updated_at FROM search_documents LIMIT 0")?;
+        conn.prepare("SELECT rowid,title,content FROM search_documents_fts LIMIT 0")?;
     }
     Ok(version)
 }

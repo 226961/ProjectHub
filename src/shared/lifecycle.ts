@@ -38,7 +38,27 @@ export interface CoverageSummary { work_epoch:number; execution_id:string|null; 
 export interface FlowDetail {coverage?:CoverageSummary;task:Task;snapshots:Snapshot[];executions:Execution[];verifications:Verification[];acceptances:Acceptance[];git_evidence?:GitCapture[];execution_commits?:CommitLink[];verification_relations?:VerificationRelation[];file_fingerprints?:FileFingerprint[]}
 export const recordReceiptInput=z.object({project_id:z.uuid(),task_id:z.uuid(),request_id:z.uuid()}).strict()
 export interface RecordReceipt {id:string;execution_id:string;verification_id:string|null;acceptance_id:string|null;task_revision:number|null}
+// 独立于登记提交：只发送核对所需的草稿，不携带人工验收、回执或证据文件。
+export type EvidenceCheckInput = TaskKey & {
+  retrieved_context?:import('./memory').RetrievedContextSelection[]
+  expected_revision:number
+  execution_id:string|null
+  execution:Pick<Execution,'actor'|'outcome'|'summary'|'state'>|null
+  verification:Pick<Verification,'scope'|'command'|'notes'|'references'> & {
+    method:'TEST'|'BUILD'|'MANUAL'; passed:boolean; covers_scope:boolean
+  }
+}
+export interface EvidenceCheckResult {
+  verdict:'PASS'|'GAP'|'INSUFFICIENT_EVIDENCE'
+  summary:string
+  covered_items:string[]
+  missing_edges:{item:string;reason:string;severity:'HIGH'|'MEDIUM'|'LOW'}[]
+  risk_warnings:string[]
+  suggested_commands:string[]
+  usage:{model:string;input_tokens:number;output_tokens:number;latency_ms:number;schema_retried:boolean}
+}
 export interface FlowAPI {
+  checkEvidence(input:EvidenceCheckInput):Promise<Result<EvidenceCheckResult>>
  detail(input:z.input<typeof taskKey>):Promise<Result<FlowDetail>>
  draft(input:z.input<typeof taskKey>):Promise<Result<string>>
  saveSnapshot(input:z.input<typeof snapshotInput>):Promise<Result<IdResult>>

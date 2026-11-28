@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 /// CLI 禁止执行的受限频道：人工验收、恢复备份以及依赖桌面弹窗/剪贴板的命令均不开放。
 const BLOCKED_CHANNELS: &[&str] = &[
+    "context:retrieve",
     "projects:choose-directory",
     "flow:fingerprint-pick",
     "flow:references-copy",
