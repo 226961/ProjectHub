@@ -56,7 +56,6 @@ struct SourceDocument {
 struct Candidate {
     doc_id: i64,
     source_type: String,
-    content_hash: String,
     source_id: String,
     title: String,
     content: String,
@@ -378,7 +377,6 @@ fn recall(
         result.push(Candidate {
             doc_id,
             source_type: row["source_type"].as_str().unwrap_or_default().to_owned(),
-            content_hash: row["content_hash"].as_str().unwrap_or_default().to_owned(),
             source_id: row["source_id"].as_str().unwrap_or_default().to_owned(),
             title: row["title"].as_str().unwrap_or_default().to_owned(),
             content: row["content"].as_str().unwrap_or_default().to_owned(),
@@ -417,9 +415,22 @@ fn cache_embeddings(conn: &Connection, project_id: &str, items: &[NewEmbedding])
 /// 已在业务锁内完成索引同步和候选召回、待放锁排序的 Python 请求。
 pub struct PreparedRetrieval {
     project_id: String,
+    task_id: Option<String>,
     request: Value,
     top_k: usize,
     token_budget: usize,
+}
+
+impl PreparedRetrieval {
+    /// 返回本次检索所属的项目标识。
+    pub fn project_id(&self) -> &str {
+        &self.project_id
+    }
+
+    /// 返回本次检索可选关联的任务标识。
+    pub fn task_id(&self) -> Option<&str> {
+        self.task_id.as_deref()
+    }
 }
 
 /// 在 Service 锁内校验项目、同步当前来源并构造 Python 请求；不等待外部模型。
@@ -457,6 +468,7 @@ pub fn prepare(conn: &Connection, raw: Value) -> AppResult<PreparedRetrieval> {
         "token_budget":input.token_budget,"top_k":input.top_k,"source_types":input.source_types,"documents":documents});
     Ok(PreparedRetrieval {
         project_id,
+        task_id: input.task_id,
         request,
         top_k: input.top_k,
         token_budget: input.token_budget,

@@ -1,4 +1,5 @@
 pub mod ai_evidence;
+pub mod ai_observability;
 pub mod ai_worker;
 pub mod retrieval;
 pub mod cli;

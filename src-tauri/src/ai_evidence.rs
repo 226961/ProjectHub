@@ -11,10 +11,10 @@ use serde_json::{json, Value};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckInput {
-    project_id: String,
-    task_id: String,
+    pub project_id: String,
+    pub task_id: String,
     #[serde(default)]
-    retrieved_context: Vec<RetrievedSelection>,
+    pub(crate) retrieved_context: Vec<RetrievedSelection>,
     #[serde(deserialize_with = "c::integer")]
     expected_revision: i64,
     execution_id: Option<String>,
@@ -67,6 +67,11 @@ pub struct CheckContext {
 }
 
 impl CheckInput {
+    /// 返回本次核对引用的历史条目数量（用于观测统计）。
+    pub fn retrieved_count(&self) -> usize {
+        self.retrieved_context.len()
+    }
+
     /// 解析并校验表单字段；超长、无效参数在读取数据库前退回。
     pub fn parse(raw: Value) -> AppResult<Self> {
         let mut input: Self = c::object(raw)?;

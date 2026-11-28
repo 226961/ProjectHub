@@ -12,7 +12,7 @@ use std::{
 use uuid::Uuid;
 
 pub const APPLICATION_ID: i64 = 0x50485542;
-pub const SCHEMA_VERSION: i64 = 11;
+pub const SCHEMA_VERSION: i64 = 12;
 const DEFAULT_LOCK_TIMEOUT: Duration = Duration::from_millis(1500);
 
 pub const MIGRATIONS: [&str; SCHEMA_VERSION as usize] = [
@@ -27,6 +27,7 @@ pub const MIGRATIONS: [&str; SCHEMA_VERSION as usize] = [
     include_str!("../migrations/009.sql"),
     include_str!("../migrations/010.sql"),
     include_str!("../migrations/011.sql"),
+    include_str!("../migrations/012.sql"),
 ];
 
 /// 跨进程数据库锁模式：普通读写共享 `Shared`，初始化/升级/崩溃恢复/整库替换独占 `Exclusive`。

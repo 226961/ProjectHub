@@ -37,7 +37,10 @@ const api: ProjectHubAPI = {
     transitionTask: input => call(IPC.taskTransition, input),
     chooseDirectory: () => call(IPC.chooseDirectory),
   },
-  system: { getStatus: () => call(IPC.systemStatus) },
+  system: {
+    getStatus: () => call(IPC.systemStatus),
+    getAiStats: input => call(IPC.systemAiStats, input),
+  },
   settings: {
     getStartupNote: () => call(IPC.getStartupNote),
     setStartupNote: input => call(IPC.setStartupNote, input),

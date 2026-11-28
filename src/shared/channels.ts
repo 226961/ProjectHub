@@ -11,6 +11,7 @@ export const IPC = {
   historyExecutions:'history:executions',pendingAcceptance:'history:pending-acceptance',
   listDecisions:'decisions:list',decisionDetail:'decisions:detail',saveDecision:'decisions:save',
   systemStatus: 'system:status',
+  systemAiStats: 'system:ai-stats',
   getStartupNote: 'settings:get-startup-note',
   setStartupNote: 'settings:set-startup-note',
   listProjects: 'projects:list',

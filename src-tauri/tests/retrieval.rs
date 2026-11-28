@@ -62,7 +62,7 @@ fn bm25_result(task: &str, title: &str, content: &str) -> Value {
 #[test]
 fn migration_11_creates_trigram_fts_and_reuses_vector_cache() {
     let mut f = Fixture::new();
-    assert_eq!(SCHEMA_VERSION, 11);
+    assert_eq!(SCHEMA_VERSION, 12);
     let first = prepared(&mut f, "CJK 子串");
     let request = retrieval::worker_request(&first);
     assert!(!request["documents"].as_array().unwrap().is_empty());

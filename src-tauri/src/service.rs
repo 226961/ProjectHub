@@ -68,6 +68,7 @@ impl Service {
             "decisions:list" | "decisions:detail" | "decisions:save" => {
                 crate::decisions::dispatch(self.database.connection_mut()?, channel, input)
             }
+            "system:ai-stats" => crate::ai_observability::summary(self.database.connection()?, input),
             "flow:detail" | "flow:draft" | "flow:snapshot-save" | "flow:record" | "flow:record-receipt"
             | "flow:git-baseline" | "flow:git-compare" | "flow:commit-link" | "flow:verification-relation" => {
                 crate::lifecycle::dispatch(self.database.connection_mut()?, channel, input)
@@ -122,6 +123,7 @@ pub const CHANNELS: &[&str] = &[
     "decisions:detail",
     "decisions:save",
     "system:status",
+    "system:ai-stats",
     "settings:get-startup-note",
     "settings:set-startup-note",
     "projects:list",

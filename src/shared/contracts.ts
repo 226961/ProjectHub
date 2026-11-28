@@ -29,6 +29,36 @@ export interface SystemStatus {
   databasePath: string
   packaged: boolean
 }
+export interface AiCallLogItem {
+  id: string
+  project_id: string | null
+  task_id: string | null
+  call_type: 'CHECK_EVIDENCE' | 'RETRIEVE_CONTEXT'
+  mode_or_verdict: string | null
+  model: string | null
+  input_tokens: number
+  output_tokens: number
+  latency_ms: number
+  schema_retried: number
+  retrieved_count: number
+  success: number
+  error_code: string | null
+  created_at: string
+}
+export interface AiObservabilityStats {
+  total_calls: number
+  success_calls: number
+  failed_calls: number
+  check_calls: number
+  check_first_pass_rate: number
+  retrieve_calls: number
+  hybrid_calls: number
+  bm25_fallback_calls: number
+  total_input_tokens: number
+  total_output_tokens: number
+  avg_latency_ms: number
+  recent: AiCallLogItem[]
+}
 export interface ProjectHubAPI {
   receipts: { read(input: MutationReceiptInput): Promise<Result<MutationReceipt>> }
   memory: MemoryAPI
@@ -42,7 +72,10 @@ export interface ProjectHubAPI {
   closeout: CloseoutAPI
   transfer: TransferAPI
   projects: ProjectsAPI
-  system: { getStatus(): Promise<Result<SystemStatus>> }
+  system: {
+    getStatus(): Promise<Result<SystemStatus>>
+    getAiStats(input?: { project_id?: string }): Promise<Result<AiObservabilityStats>>
+  }
   settings: {
     getStartupNote(): Promise<Result<string>>
     setStartupNote(input: { note: string }): Promise<Result<null>>

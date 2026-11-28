@@ -34,7 +34,7 @@ fn v9_database_migrates_to_current_and_checks_plan_import_table() {
     for migration in &MIGRATIONS[..9] { conn.execute_batch(migration).unwrap(); }
     conn.pragma_update(None,"user_version",9).unwrap(); conn.pragma_update(None,"application_id",APPLICATION_ID).unwrap(); drop(conn);
     let db=Database::open(&file).unwrap();
-    assert_eq!(SCHEMA_VERSION,11);
+    assert_eq!(SCHEMA_VERSION,12);
     assert_eq!(db.connection().unwrap().pragma_query_value(None,"user_version",|r|r.get::<_,i64>(0)).unwrap(),SCHEMA_VERSION);
     db.connection().unwrap().prepare("SELECT content_hash,plan_json,result_json FROM plan_imports").unwrap();
 }

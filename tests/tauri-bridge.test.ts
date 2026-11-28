@@ -17,6 +17,7 @@ describe('runtime-independent API bridge', () => {
       [api.closeout.draft, IPC.closeoutDraft], [api.closeout.preview, IPC.closeoutPreview], [api.closeout.save, IPC.closeoutSave], [api.closeout.list, IPC.closeoutList],
       [api.supervision.detail, IPC.supervisionDetail], [api.supervision.savePath, IPC.keyPathSave], [api.supervision.checkPath, IPC.keyPathCheck],
       [api.system.getStatus, IPC.systemStatus],
+      [api.system.getAiStats, IPC.systemAiStats],
       [api.settings.getStartupNote, IPC.getStartupNote], [api.settings.setStartupNote, IPC.setStartupNote],
       [api.projects.list, IPC.listProjects], [api.projects.detail, IPC.projectDetail],
       [api.projects.saveProject, IPC.saveProject], [api.projects.savePhase, IPC.savePhase],
