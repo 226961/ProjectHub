@@ -11,13 +11,12 @@ from pydantic import ValidationError
 
 from .evidence_check import check_evidence
 from .llm_client import (
-    EmbeddingConfig,
     InvalidModelResponse,
     ModelConfig,
     ModelInvocationError,
     OpenAIChatClient,
-    OpenAIEmbeddingClient,
 )
+from .local_embedding import resolve_embedding_client
 from .retrieval import retrieve_context
 from .schemas import EvidenceCheckRequest, RetrieveContextRequest
 
@@ -83,11 +82,10 @@ def run_retrieve_context(
         return 2
 
     try:
-        embedding_client = None
-        if request.allow_remote_embedding:
-            embed_cfg = EmbeddingConfig.from_env_optional(model_override=embedding_model_override)
-            if embed_cfg is not None:
-                embedding_client = OpenAIEmbeddingClient(embed_cfg)
+        embedding_client = resolve_embedding_client(
+            allow_remote=request.allow_remote_embedding,
+            embedding_model_override=embedding_model_override,
+        )
         result = retrieve_context(request, embedding_client)
     except Exception:
         _write_json(stdout, {"ok": False, "code": "AI_ERROR", "message": "检索与排序执行异常"})

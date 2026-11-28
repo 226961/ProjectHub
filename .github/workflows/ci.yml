@@ -25,6 +25,19 @@ jobs:
       - name: Frontend tests
         run: npm test
 
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: python/uv.lock
+
+      - name: Python tests & Eval smoke
+        working-directory: python
+        run: |
+          uv sync --locked
+          uv run pytest tests/
+          uv run python tests/eval/run_eval.py --mode mock
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 

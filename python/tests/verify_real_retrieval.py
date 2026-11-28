@@ -1,31 +1,46 @@
-"""真实环境下的混合检索实测脚本（未配置真实向量模型与密钥时自动跳过）。
+"""真实环境下的混合检索实测脚本（优先使用本地 bge-m3，其次兜底远程 API Key；均无则跳过）。
 
 用法示例:
+  # 方式 1：本地 ONNX 向量模型
+  export PROJECTHUB_LOCAL_EMBEDDING_DIR="D:/project/model/bge-m3"
+  cd python && uv run pytest tests/verify_real_retrieval.py -s
+
+  # 方式 2：远程 OpenAI 兼容 /v1/embeddings 兜底
   export PROJECTHUB_EMBEDDING_MODEL=text-embedding-3-small
-  export PROJECTHUB_EMBEDDING_API_KEY=...   # 或 PROJECTHUB_LLM_API_KEY / OPENAI_API_KEY
-  export PROJECTHUB_EMBEDDING_BASE_URL=...  # 可选，不设则回退到 LLM/OPENAI_BASE_URL
+  export PROJECTHUB_EMBEDDING_API_KEY=...
   cd python && uv run pytest tests/verify_real_retrieval.py -s
 """
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import pytest
 
-from projecthub_ai.llm_client import EmbeddingConfig, OpenAIEmbeddingClient
+from projecthub_ai.local_embedding import resolve_embedding_client
 from projecthub_ai.retrieval import retrieve_context
 from projecthub_ai.schemas import RetrieveContextRequest
 
 
-def test_real_embedding_retrieval_flow() -> None:
-    """使用真实 OpenAI 兼容 /v1/embeddings 验证混合检索、RRF 排序与向量回传。"""
-    config = EmbeddingConfig.from_env_optional()
-    if config is None:
-        pytest.skip(
-            "未检测到完整向量配置（需 PROJECTHUB_EMBEDDING_MODEL 与 "
-            "PROJECTHUB_EMBEDDING_API_KEY/PROJECTHUB_LLM_API_KEY/OPENAI_API_KEY），跳过真实向量实测"
-        )
+DEFAULT_DEV_BGE_M3_DIR = Path("D:/project/model/bge-m3")
 
-    client = OpenAIEmbeddingClient(config)
+
+def test_real_embedding_retrieval_flow() -> None:
+    """使用本地 bge-m3 或远程 API Key 兜底验证混合检索、RRF 排序与向量回传。"""
+    local_dir = os.environ.get("PROJECTHUB_LOCAL_EMBEDDING_DIR", "").strip()
+    if not local_dir and DEFAULT_DEV_BGE_M3_DIR.is_dir():
+        local_dir = str(DEFAULT_DEV_BGE_M3_DIR)
+
+    client = resolve_embedding_client(
+        allow_remote=True,
+        local_dir=local_dir or None,
+    )
+    if client is None:
+        pytest.skip(
+            "未检测到本地向量模型（PROJECTHUB_LOCAL_EMBEDDING_DIR）或远程向量配置，"
+            "跳过真实向量实测"
+        )
     request = RetrieveContextRequest.model_validate(
         {
             "query": "数据库连接互斥与并发锁怎么处理",
