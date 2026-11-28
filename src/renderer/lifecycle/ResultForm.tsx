@@ -17,16 +17,9 @@ export function ResultForm({flow:initialFlow,onClose,onSaved,onStateChange,initi
  const [executionId,setExecutionId]=useState(initialPurpose==='verification'||initialPurpose==='acceptance'?eligible[0]?.id??'':''),[actor,setActor]=useState(''),[outcome,setOutcome]=useState(''),[summary,setSummary]=useState(''),[state,setState]=useState(''),[snapshotId,setSnapshotId]=useState('')
  const [gitStateBusy,setGitStateBusy]=useState(false),[gitStateHint,setGitStateHint]=useState('')
  const [retrievedSelection,setRetrievedSelection]=useState<RetrievedContextSelection[]>([])
- const [retrievalQuery,setRetrievalQuery]=useState(''),[allowRemoteEmbedding,setAllowRemoteEmbedding]=useState(false),[retrievalBusy,setRetrievalBusy]=useState(false),[retrievalError,setRetrievalError]=useState(''),[retrievalContext,setRetrievalContext]=useState<RetrievedContextItem[]>([])
- async function retrieveEvidenceContext(){
-  if(retrievalBusy||!retrievalQuery.trim())return
-  setRetrievalBusy(true);setRetrievalError('');setRetrievalContext([]);setRetrievedSelection([])
-  try{const result=unwrap(await window.projectHub.context.retrieve({project_id:key.project_id,task_id:key.task_id,query:retrievalQuery.trim(),allow_remote_embedding:allowRemoteEmbedding,source_types:['memory','issue','decision','task','snapshot'],token_budget:800,top_k:12}));setRetrievalContext(result.items)}
-  catch(error){setRetrievalError(error instanceof Error?error.message:'检索失败，请稍后重试。')}
-  finally{setRetrievalBusy(false)}
- }
+ const [retrievalContext,setRetrievalContext]=useState<RetrievedContextItem[]>([])
  function addRetrievedContext(item:RetrievedContextItem){
-  setRetrievedContext(previous=>previous.some(entry=>entry.source_type===item.source_type&&entry.source_id===item.source_id)?previous:[...previous,item])
+  setRetrievalContext(previous=>previous.some(entry=>entry.source_type===item.source_type&&entry.source_id===item.source_id)?previous:[...previous,item])
   setRetrievedSelection(previous=>previous.some(entry=>entry.source_type===item.source_type&&entry.source_id===item.source_id)?previous:[...previous,{source_type:item.source_type,source_id:item.source_id,content_hash:item.content_hash}].slice(0,12))
  }
  /** 从项目绑定的 Git 仓库只读获取当前分支/提交与工作区标记，填入“代码或文档状态”减少手抄。 */

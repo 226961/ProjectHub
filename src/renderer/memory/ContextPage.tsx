@@ -110,11 +110,11 @@ export function ContextPage({projectId,onUpdated,overview,refreshToken}:{project
     <ContextResume projectId={projectId} overview={overview} sessions={sessions.data} sessionLoading={sessions.loading} sessionError={sessions.error} onRetry={sessions.reload}/>
     <section className={styles.panel} aria-label="后端原文草稿"><div className={styles.panelHeader}><div><h2>后端原文草稿</h2><p>以下内容完整来自后端生成结果；来源仅展开核对，不在前端裁剪或改写。</p></div></div><ReadFeedback loading={draft.loading} error={draft.error} label="生成恢复草稿" onRetry={regenerate}/>{!draft.loading&&!draft.error&&contextDraft&&<ContextContent content={contextDraft}/>}</section>
    </div>
-   <ContextRetrieval projectId={projectId} onInsert={item=>{setRetrieved(previous=>previous.some(entry=>entry.source_type===item.source_type&&entry.source_id===item.source_id)?previous:[...previous,item]);setDraft(current=>current?{...current,body:`${current.body}\n\n## 检索关联历史\n- ${item.title}\n${item.content}`,source_refs:[...new Set([...current.source_refs,`${item.source_type}:${item.source_id}`])]}:current)}}/>
+   <ContextRetrieval projectId={projectId} onInsert={item=>setRetrieved(previous=>previous.some(entry=>entry.source_type===item.source_type&&entry.source_id===item.source_id)?previous:[...previous,item])}/>
    {retrieved.length>0&&<p className={s.muted}>已将 {retrieved.length} 条历史片段追加到草稿，可在下方核对后保存。</p>}
   </section>
   <ContextSaveFeedback message={message}/>
-  {!draft.loading&&!draft.error&&draft.data&&!savedId&&!dismissed&&<ContextConfirmation key={`${projectId}:${draft.attempt}`} projectId={projectId} draft={draft.data} onCancel={cancel} onSaved={saved} onStateChange={formState}/>}
+  {!draft.loading&&!draft.error&&contextDraft&&!savedId&&!dismissed&&<ContextConfirmation key={`${projectId}:${draft.attempt}`} projectId={projectId} draft={contextDraft} onCancel={cancel} onSaved={saved} onStateChange={formState}/>}
   {dismissed&&<p className={s.muted}>已取消确认，可重新生成恢复草稿。</p>}
   <details className={s.section} aria-label="历史快照">
    <summary>历史快照{history.data?` · ${history.data.filter(snapshot=>snapshot.project_id===projectId).length}`:''}（展开查看与核对原文）</summary>
