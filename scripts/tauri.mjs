@@ -13,6 +13,7 @@ const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'
 const candidateDir = join(root, `release/tauri-v${version}-candidate`)
 const executable = join(candidateDir, 'ProjectHubTauri.exe')
 const candidateCli = join(candidateDir, 'projecthub-cli.exe')
+const candidateMcp = join(candidateDir, 'projecthub-mcp.exe')
 const liveDir = join(root, `release/tauri-v${version}`)
 const liveExecutable = join(liveDir, 'ProjectHubTauri.exe')
 const liveCli = join(liveDir, 'projecthub-cli.exe')
@@ -131,10 +132,11 @@ try {
     await run(process.execPath, ['node_modules/typescript/bin/tsc', '--noEmit'])
     const { build } = await import('vite')
     await build({ configFile: join(root, 'vite.config.ts') })
-    await run('cargo', ['build', '--locked', '--release', '--features', 'custom-protocol', '--bin', 'ProjectHubTauri', '--bin', 'projecthub-cli'], join(root, 'src-tauri'))
+    await run('cargo', ['build', '--locked', '--release', '--features', 'custom-protocol', '--bin', 'ProjectHubTauri', '--bin', 'projecthub-cli', '--bin', 'projecthub-mcp'], join(root, 'src-tauri'))
     await mkdir(candidateDir, { recursive: true })
     await copyFile(join(root, 'artifacts/tmp/tauri/target/release/ProjectHubTauri.exe'), executable)
     await copyFile(join(root, 'artifacts/tmp/tauri/target/release/projecthub-cli.exe'), candidateCli)
+    await copyFile(join(root, 'artifacts/tmp/tauri/target/release/projecthub-mcp.exe'), candidateMcp)
     console.log(`Candidate only (official launcher unchanged): ${executable}`)
   } else if (mode === 'dev') {
     const { createServer } = await import('vite')
@@ -150,6 +152,12 @@ try {
     await run(executable, ['--projecthub-root', root, '--profile', 'candidate'])
   } else if (mode === 'release-live') {
     await promoteCandidateToLive()
+  } else if (mode === 'mcp') {
+    await access(candidateMcp)
+    const rest = process.argv.slice(3)
+    const hasRoot = rest.some(arg => arg === '--projecthub-root' || arg.startsWith('--projecthub-root='))
+    const finalArgs = hasRoot ? rest : ['--projecthub-root', root, ...rest]
+    await run(candidateMcp, finalArgs, root)
   } else if (mode === 'cli') {
     const cliBin = existsSync(liveCli) ? liveCli : existsSync(candidateCli) ? candidateCli : join(root, 'artifacts/tmp/tauri/target/release/projecthub-cli.exe')
     await access(cliBin)
@@ -158,6 +166,6 @@ try {
     const finalArgs = hasRoot ? rest : ['--projecthub-root', root, ...rest]
     await run(cliBin, finalArgs, root)
   } else {
-    throw new Error('Usage: node scripts/tauri.mjs <build|dev|candidate|release-live|portable|cli>')
+    throw new Error('Usage: node scripts/tauri.mjs <build|dev|candidate|release-live|portable|cli|mcp>')
   }
 } catch (error) { console.error(error.message); process.exitCode = 1 }

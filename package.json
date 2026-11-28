@@ -23,6 +23,7 @@
     "release:live": "node scripts/tauri.mjs release-live",
     "package:portable": "node scripts/tauri.mjs portable",
     "cli": "node scripts/tauri.mjs cli",
+    "mcp": "node scripts/tauri.mjs mcp",
     "smoke": "node scripts/smoke-tauri.mjs --full",
     "smoke:tauri": "node scripts/smoke-tauri.mjs",
     "smoke:tauri:full": "node scripts/smoke-tauri.mjs --full",

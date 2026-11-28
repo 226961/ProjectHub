@@ -5,7 +5,7 @@ use rusqlite::{
 };
 use serde::Deserialize;
 use std::{
-    fs,
+    fs::{self, TryLockError},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -13,6 +13,8 @@ use uuid::Uuid;
 
 pub const APPLICATION_ID: i64 = 0x50485542;
 pub const SCHEMA_VERSION: i64 = 10;
+const DEFAULT_LOCK_TIMEOUT: Duration = Duration::from_millis(1500);
+
 pub const MIGRATIONS: [&str; SCHEMA_VERSION as usize] = [
     include_str!("../migrations/001.sql"),
     include_str!("../migrations/002.sql"),
@@ -25,9 +27,106 @@ pub const MIGRATIONS: [&str; SCHEMA_VERSION as usize] = [
     include_str!("../migrations/009.sql"),
     include_str!("../migrations/010.sql"),
 ];
+
+/// 跨进程数据库锁模式：普通读写共享 `Shared`，初始化/升级/崩溃恢复/整库替换独占 `Exclusive`。
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum LockMode {
+    Shared,
+    Exclusive,
+}
+
+/// 数据库旁的操作系统文件锁守卫；不删除锁文件，避免不同进程锁住不同文件实体。
+pub struct DbLock {
+    file: fs::File,
+    mode: LockMode,
+    admission: Option<fs::File>,
+}
+
+impl DbLock {
+    /// 在仍持有入口锁时将独占锁降为共享锁，防止解锁与重锁间插入另一个恢复进程。
+    fn into_shared(mut self) -> AppResult<Self> {
+        if self.mode == LockMode::Exclusive {
+            self.file.unlock()?;
+            self.file.try_lock_shared().map_err(|error| {
+                AppError::storage(format!("数据库维护锁降级失败：{error}"))
+            })?;
+            self.mode = LockMode::Shared;
+            self.admission.take();
+        }
+        Ok(self)
+    }
+}
+
+impl Drop for DbLock {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
+}
+
+/// 返回与数据库同目录的锁路径；由操作系统解析目录别名，替换数据库时锁文件保持原位。
+fn lock_file_path(db_file: &Path) -> AppResult<PathBuf> {
+    let mut name = db_file.file_name().ok_or_else(|| AppError::storage("数据库文件名无效"))?.to_os_string();
+    name.push(".lock");
+    Ok(db_file.with_file_name(name))
+}
+
+/// 打开持久锁文件；拒绝符号链接和硬链接，不截断已有文件。
+fn open_lock_file(path: &Path) -> AppResult<fs::File> {
+    if path.exists() {
+        crate::paths::independent_file(path)?;
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)?;
+    crate::paths::independent_file(path)?;
+    Ok(file)
+}
+
+/// 等待一个 OS 文件锁直到统一截止时刻；忙和 I/O 失败分别返回明确错误。
+fn wait_lock(file: &fs::File, mode: LockMode, deadline: Instant) -> AppResult<()> {
+    loop {
+        let attempt = match mode {
+            LockMode::Shared => file.try_lock_shared(),
+            LockMode::Exclusive => file.try_lock(),
+        };
+        match attempt {
+            Ok(()) => return Ok(()),
+            Err(TryLockError::WouldBlock) => {
+                if Instant::now() >= deadline {
+                    return Err(AppError::storage(
+                        "数据库正在被其他 Project Hub 进程使用（桌面端、CLI 或 MCP），请稍后重试",
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
+}
+
+/// 获取数据库共享/独占锁；入口锁防止独占降级期间被抢占，进程退出自动释放两把 OS 锁。
+pub fn acquire_db_lock(db_file: &Path, mode: LockMode, timeout: Duration) -> AppResult<DbLock> {
+    let lock_path = lock_file_path(db_file)?;
+    fs::create_dir_all(lock_path.parent().ok_or_else(|| AppError::storage("锁路径无效"))?)?;
+    let deadline = Instant::now() + timeout;
+    let admission = open_lock_file(&lock_path.with_extension("lock.gate"))?;
+    wait_lock(&admission, LockMode::Exclusive, deadline)?;
+    let file = open_lock_file(&lock_path)?;
+    wait_lock(&file, mode, deadline)?;
+    Ok(DbLock {
+        file,
+        mode,
+        admission: if mode == LockMode::Exclusive { Some(admission) } else { None },
+    })
+}
+
 pub struct Database {
     pub conn: Option<Connection>,
     pub file: PathBuf,
+    lock: Option<DbLock>,
 }
 
 pub fn inspect(conn: &Connection, allow_empty: bool) -> AppResult<i64> {
@@ -230,6 +329,105 @@ pub fn recover_interrupted(file: &Path) -> AppResult<()> {
     fs::remove_file(marker)?;
     Ok(())
 }
+/// 校验当前 SQLite 主库及侧车文件的普通文件身份；必须在跨进程锁内执行。
+fn validate_sqlite_family(file: &Path) -> AppResult<()> {
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let mut name = file.as_os_str().to_os_string();
+        name.push(suffix);
+        let path = PathBuf::from(name);
+        match fs::symlink_metadata(&path) {
+            Ok(_) => crate::paths::independent_file(&path)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
+}
+
+/// 删除临时初始化库及其可能产生的 SQLite 侧车文件，防止首次建库失败遗留脏文件。
+fn cleanup_sqlite_family(base: &Path) {
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let mut name = base.as_os_str().to_os_string();
+        name.push(suffix);
+        let _ = fs::remove_file(PathBuf::from(name));
+    }
+}
+
+/// 在同目录临时文件完成全新数据库建库与全量迁移，校验通过后原子重命名为正式库。
+fn initialize_new_file(file: &Path) -> AppResult<()> {
+    let parent = file
+        .parent()
+        .ok_or_else(|| AppError::storage("数据库路径无效"))?;
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut sidecar = file.as_os_str().to_os_string();
+        sidecar.push(suffix);
+        match fs::symlink_metadata(Path::new(&sidecar)) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+            Err(error) => return Err(error.into()),
+            Ok(_) => return Err(AppError::storage("数据库主文件缺失但仍存在 SQLite 侧车文件；请保留原目录，禁止初始化空库")),
+        }
+    }
+    let temp = parent.join(format!(".init-{}.sqlite", Uuid::new_v4()));
+    drop(fs::OpenOptions::new().write(true).create_new(true).open(&temp)?);
+    let init_result = (|| -> AppResult<()> {
+        let mut conn = connect_existing(&temp, true)?;
+        migrate(&mut conn, 0)?;
+        conn.close().map_err(|(_, error)| error)?;
+        fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&temp)?
+            .sync_all()?;
+        validate_file(&temp)?;
+        fs::rename(&temp, file)?;
+        Ok(())
+    })();
+    if init_result.is_err() {
+        cleanup_sqlite_family(&temp);
+    }
+    init_result
+}
+
+/// 在同一事务内应用迁移和检查新结构；任何 SQL 或检查失败都不提交。
+fn migrate(conn: &mut Connection, version: i64) -> AppResult<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    for (index, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", index as i64 + 1)?;
+    }
+    tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+    inspect(&tx, false)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// 在独占锁内备份旧库并事务升级；校验失败时保留原业务数据与升级前快照。
+fn upgrade(file: &Path, parent: &Path) -> AppResult<()> {
+    let source = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let version = inspect(&source, false)?;
+    if version == SCHEMA_VERSION {
+        return Ok(());
+    }
+    let dir = parent.join("pre-upgrade");
+    fs::create_dir_all(&dir)?;
+    let snapshot_path = dir.join(format!("v{version}-{}.sqlite", Uuid::new_v4()));
+    create_snapshot(&source, &snapshot_path)?;
+    drop(source);
+    let mut conn = connect_existing(file, true)?;
+    migrate(&mut conn, version).map_err(|error| {
+        AppError::storage(format!("数据库升级失败，升级前快照保留在 {}：{error}", snapshot_path.display()))
+    })
+}
+
+/// 打开已存在的 SQLite 文件，配置忙等待与外键约束；不创建库、不切换日志模式。
+fn connect_existing(file: &Path, writable: bool) -> AppResult<Connection> {
+    let flags = if writable { OpenFlags::SQLITE_OPEN_READ_WRITE } else { OpenFlags::SQLITE_OPEN_READ_ONLY };
+    let conn = Connection::open_with_flags(file, flags)?;
+    conn.busy_timeout(Duration::from_secs(5))?;
+    conn.pragma_update(None, "foreign_keys", true)?;
+    Ok(conn)
+}
+
 impl Database {
     pub fn connection(&self) -> AppResult<&Connection> {
         self.conn
@@ -248,62 +446,170 @@ impl Database {
                 return Err(error.into());
             }
         }
+        self.lock = None;
         Ok(())
     }
 
+    /// 先占入口锁，再关闭共享连接并升级独占；等待期间阻止新的数据库连接插队。
+    pub fn begin_exclusive_maintenance(&mut self) -> AppResult<DbLock> {
+        let lock_path = lock_file_path(&self.file)?;
+        let gate = open_lock_file(&lock_path.with_extension("lock.gate"))?;
+        let deadline = Instant::now() + DEFAULT_LOCK_TIMEOUT;
+        wait_lock(&gate, LockMode::Exclusive, deadline)?;
+        let file = open_lock_file(&lock_path)?;
+        self.close()?;
+        match wait_lock(&file, LockMode::Exclusive, deadline) {
+            Ok(()) => Ok(DbLock { file, mode: LockMode::Exclusive, admission: Some(gate) }),
+            Err(error) => {
+                // 入口锁仍由本进程持有：先恢复共享锁和原连接配置，再允许新连接进入。
+                let reopen = (|| -> AppResult<()> {
+                    wait_lock(&file, LockMode::Shared, deadline)?;
+                    let shared = DbLock { file, mode: LockMode::Shared, admission: None };
+                    self.conn = Some(connect_existing(&self.file, true)?);
+                    self.lock = Some(shared);
+                    Ok(())
+                })();
+                match reopen {
+                    Ok(()) => Err(error),
+                    Err(reopen_error) => Err(AppError::storage(format!(
+                        "{error}；重新打开原数据库失败：{reopen_error}；请退出后重试"
+                    ))),
+                }
+            }
+        }
+    }
+
+    /// 将维护独占锁转回普通服务的共享锁，若降级失败则关闭连接并停止服务写入。
+    pub fn complete_exclusive_maintenance(&mut self, lock: DbLock) -> AppResult<()> {
+        match lock.into_shared() {
+            Ok(shared) => {
+                self.lock = Some(shared);
+                Ok(())
+            }
+            Err(error) => {
+                self.conn.take();
+                Err(error)
+            }
+        }
+    }
+
+    /// 在维护方仍持有独占锁的前提下完成崩溃回滚重开，并在完成后平滑切换回共享锁。
+    pub fn open_after_locked_recovery(file: &Path, exclusive_lock: DbLock) -> AppResult<Self> {
+        if exclusive_lock.mode != LockMode::Exclusive {
+            return Err(AppError::storage("恢复重开需要持有独占数据库锁"));
+        }
+        let conn = connect_existing(file, true)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        inspect(&conn, false)?;
+        let shared = exclusive_lock.into_shared()?;
+        Ok(Self {
+            conn: Some(conn),
+            file: file.to_path_buf(),
+            lock: Some(shared),
+        })
+    }
+
+    /// 按默认超时打开数据库；根据是否建库、崩溃恢复或版本迁移自动协调跨进程锁。
     pub fn open(file: &Path) -> AppResult<Self> {
+        Self::open_with_timeout(file, DEFAULT_LOCK_TIMEOUT)
+    }
+
+    /// 按指定锁等待超时打开或初始化数据库；持锁期间校验侧车文件，阻断跨进程恢复竞态。
+    pub fn open_with_timeout(file: &Path, timeout: Duration) -> AppResult<Self> {
         let parent = file
             .parent()
             .ok_or_else(|| AppError::storage("数据库路径无效"))?;
-        for suffix in ["", "-wal", "-shm", "-journal"] {
-            let mut name = file.as_os_str().to_os_string();
-            name.push(suffix);
-            let path = PathBuf::from(name);
-            match fs::symlink_metadata(&path) {
-                Ok(_) => crate::paths::independent_file(&path)?,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
-        recover_interrupted(file)?;
-        let existing = file.exists();
-        if existing {
-            let source = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-            let version = inspect(&source, false)?;
-            if version < SCHEMA_VERSION {
-                let dir = parent.join("pre-upgrade");
-                fs::create_dir_all(&dir)?;
-                create_snapshot(
-                    &source,
-                    &dir.join(format!("v{version}-{}.sqlite", Uuid::new_v4())),
-                )?;
-            }
-        }
-        fs::create_dir_all(parent)?;
-        let mut conn = Connection::open(file)?;
-        let version = inspect(&conn, !existing)?;
-        conn.pragma_update(None, "foreign_keys", true)?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.busy_timeout(Duration::from_secs(5))?;
-        {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            for (index, sql) in MIGRATIONS.iter().enumerate() {
-                let next = index as i64 + 1;
-                if next > version {
-                    tx.execute_batch(sql)?;
-                    tx.pragma_update(None, "user_version", next)?;
+        let mut shared = acquire_db_lock(file, LockMode::Shared, timeout)?;
+        if !file.exists() || parent.join("restore-state.json").exists() {
+            drop(shared);
+            let exclusive = acquire_db_lock(file, LockMode::Exclusive, timeout)?;
+            if !file.exists() || parent.join("restore-state.json").exists() {
+                validate_sqlite_family(file)?;
+                recover_interrupted(file)?;
+                if !file.exists() {
+                    initialize_new_file(file)?;
+                } else {
+                    upgrade(file, parent)?;
                 }
             }
-            tx.pragma_update(None, "application_id", APPLICATION_ID)?;
-            tx.commit()?;
+            shared = exclusive.into_shared()?;
         }
+        validate_sqlite_family(file)?;
+        let version = {
+            let source = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            inspect(&source, false)?
+        };
+        if version < SCHEMA_VERSION || parent.join("restore-state.json").exists() {
+            drop(shared);
+            let exclusive = acquire_db_lock(file, LockMode::Exclusive, timeout)?;
+            validate_sqlite_family(file)?;
+            recover_interrupted(file)?;
+            upgrade(file, parent)?;
+            shared = exclusive.into_shared()?;
+        }
+
+        let conn = connect_existing(file, true)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
         inspect(&conn, false)?;
         Ok(Self {
             conn: Some(conn),
             file: file.to_path_buf(),
+            lock: Some(shared),
         })
     }
+    /// 连接由桌面端准备好的当前版本库，不建库、不迁移、不接管恢复。
+    pub(crate) fn open_current(file: &Path, writable: bool) -> AppResult<Self> {
+        Self::open_without_maintenance(file, writable, true)
+    }
+
+    /// 为升级前快照只读连接受支持版本的原库，保留原来的 schema。
+    pub(crate) fn open_for_snapshot(file: &Path) -> AppResult<Self> {
+        Self::open_without_maintenance(file, false, false)
+    }
+
+    /// 在共享锁下检查原库和恢复标记；只读模式在 SQLite 层禁止业务写入。
+    fn open_without_maintenance(file: &Path, writable: bool, require_current: bool) -> AppResult<Self> {
+        let parent = file.parent().ok_or_else(|| AppError::storage("数据库路径无效"))?;
+        let shared = acquire_db_lock(file, LockMode::Shared, DEFAULT_LOCK_TIMEOUT)?;
+        match fs::symlink_metadata(parent.join("restore-state.json")) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+            Err(error) => return Err(error.into()),
+            Ok(_) => return Err(AppError::storage("数据库有未处理的恢复标记，请先启动对应桌面端")),
+        }
+        validate_sqlite_family(file)?;
+        if !file.is_file() {
+            return Err(AppError::storage("数据库不存在，请先启动对应桌面端初始化"));
+        }
+        let conn = connect_existing(file, writable)?;
+        if inspect(&conn, false)? != SCHEMA_VERSION && require_current {
+            return Err(AppError::storage("数据库结构版本需要升级，请先启动对应桌面端"));
+        }
+        Ok(Self { conn: Some(conn), file: file.to_path_buf(), lock: Some(shared) })
+    }
+
     pub fn snapshot(&self, target: &Path) -> AppResult<()> {
         create_snapshot(self.connection()?, target)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_upgrade_inspection_rolls_back_new_schema() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        // 构造缺失 v9 结项表的结构：v10 SQL 可以执行，最终结构检查必须失败并回滚。
+        for sql in MIGRATIONS.iter().take(8) {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "application_id", APPLICATION_ID).unwrap();
+        conn.pragma_update(None, "user_version", 9).unwrap();
+        let error = migrate(&mut conn, 9).unwrap_err();
+        assert!(error.message.contains("closeout_records"), "{error}");
+        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        assert_eq!(version, 9);
+        let count: i64 = conn.query_row("SELECT count(*) FROM sqlite_master WHERE name = 'plan_imports'", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 0);
     }
 }

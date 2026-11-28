@@ -17,6 +17,10 @@ required-features = ["desktop"]
 name = "projecthub-cli"
 path = "src/bin/projecthub-cli.rs"
 
+[[bin]]
+name = "projecthub-mcp"
+path = "src/bin/projecthub-mcp.rs"
+
 [features]
 default = ["desktop"]
 desktop = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-dialog", "dep:tauri-plugin-clipboard-manager"]

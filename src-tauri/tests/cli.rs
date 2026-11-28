@@ -1,7 +1,7 @@
 use project_hub_core::{
     cli,
     common::new_id,
-    database::Database,
+    database::{acquire_db_lock, Database, LockMode},
     paths::RuntimePaths,
     service::Service,
 };
@@ -121,6 +121,14 @@ fn cli_allows_normal_read_write_and_blocks_acceptance_and_restore() {
     )
     .unwrap_err();
     assert_eq!(accept_err.code, "FORBIDDEN_CLI");
+    let transition_err = cli::execute_on_service(
+        &mut service,
+        "projects:task-transition",
+        json!({"request_id":new_id(), "project_id":project_id, "task_id":task_id,
+            "expected_revision":3, "status":"ACCEPTED", "reason":"企图直接验收"}),
+    )
+    .unwrap_err();
+    assert_eq!(transition_err.code, "FORBIDDEN_CLI");
 
     // 确认任务仍停在 VERIFIED，未被 CLI 推进为 ACCEPTED
     let flow = cli::execute_on_service(
@@ -143,6 +151,114 @@ fn cli_allows_normal_read_write_and_blocks_acceptance_and_restore() {
         let err = cli::execute_on_service(&mut service, channel, json!(null)).unwrap_err();
         assert_eq!(err.code, "FORBIDDEN_CLI", "channel={channel}");
     }
+}
+
+#[test]
+fn exclusive_maintenance_lock_blocks_cli_until_released() {
+    let dir = fixture();
+    fs::write(dir.path().join("package.json"), r#"{"name":"project-hub"}"#).unwrap();
+    let data_dir = dir.path().join("artifacts/tmp/tauri/cli-lock");
+    let paths = RuntimePaths::resolve(dir.path(), "test", Some(&data_dir)).unwrap();
+    paths.prepare().unwrap();
+    let exclusive = acquire_db_lock(
+        &paths.database_path(),
+        LockMode::Exclusive,
+        std::time::Duration::from_millis(100),
+    )
+    .unwrap();
+    let command = || cli::CliCommand {
+        root: dir.path().to_path_buf(),
+        profile: "test".into(),
+        test_data_dir: Some(data_dir.clone()),
+        channel: "projects:list".into(),
+        input: json!(null),
+    };
+    let err = cli::execute(command()).unwrap_err();
+    assert_eq!(err.code, "STORAGE_ERROR");
+    assert!(!paths.database_path().exists(), "锁冲突必须在初始化前拒绝");
+    drop(exclusive);
+    assert_eq!(cli::execute(command()).unwrap(), json!([]));
+}
+
+#[test]
+fn child_process_cli_cannot_open_database_during_exclusive_maintenance() {
+    let dir = fixture();
+    fs::write(dir.path().join("package.json"), r#"{"name":"project-hub"}"#).unwrap();
+    let data_dir = dir.path().join("artifacts/tmp/tauri/cli-child-lock");
+    let paths = RuntimePaths::resolve(dir.path(), "test", Some(&data_dir)).unwrap();
+    paths.prepare().unwrap();
+    let exclusive = acquire_db_lock(
+        &paths.database_path(),
+        LockMode::Exclusive,
+        std::time::Duration::from_millis(100),
+    )
+    .unwrap();
+    let child = || {
+        std::process::Command::new(env!("CARGO_BIN_EXE_projecthub-cli"))
+            .args([
+                "--projecthub-root",
+                dir.path().to_str().unwrap(),
+                "--profile",
+                "test",
+                "--test-data-dir",
+                data_dir.to_str().unwrap(),
+                "projects:list",
+            ])
+            .output()
+            .unwrap()
+    };
+    let blocked = child();
+    assert!(!blocked.status.success());
+    let body: serde_json::Value = serde_json::from_slice(&blocked.stdout).unwrap();
+    assert_eq!(body["error"]["code"], "STORAGE_ERROR");
+    assert!(!paths.database_path().exists());
+    drop(exclusive);
+    let allowed = child();
+    assert!(
+        allowed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&allowed.stderr)
+    );
+    let body: serde_json::Value = serde_json::from_slice(&allowed.stdout).unwrap();
+    assert_eq!(body["value"], json!([]));
+}
+
+#[test]
+fn snapshot_keeps_original_schema_and_refuses_pending_restore() {
+    use project_hub_core::database::{validate_file, APPLICATION_ID, MIGRATIONS};
+    let dir = fixture();
+    fs::write(dir.path().join("package.json"), r#"{"name":"project-hub"}"#).unwrap();
+    let data_dir = dir.path().join("artifacts/tmp/tauri/cli-snapshot");
+    fs::create_dir_all(&data_dir).unwrap();
+    let file = data_dir.join("project-hub.sqlite");
+    let original = rusqlite::Connection::open(&file).unwrap();
+    original.execute_batch(MIGRATIONS[0]).unwrap();
+    original
+        .pragma_update(None, "application_id", APPLICATION_ID)
+        .unwrap();
+    original.pragma_update(None, "user_version", 1).unwrap();
+    drop(original);
+    let before = fs::read(&file).unwrap();
+    let snapshot = |target: &std::path::Path| {
+        cli::execute(cli::CliCommand {
+            root: dir.path().to_path_buf(),
+            profile: "test".into(),
+            test_data_dir: Some(data_dir.clone()),
+            channel: "system:snapshot".into(),
+            input: json!({"target":target}),
+        })
+    };
+    let target = dir.path().join("snapshot.sqlite");
+    snapshot(&target).unwrap();
+    assert_eq!(validate_file(&target).unwrap(), 1);
+    assert_eq!(fs::read(&file).unwrap(), before);
+    assert!(!data_dir.join("pre-upgrade").exists());
+    let marker = data_dir.join("restore-state.json");
+    fs::write(&marker, b"unfinished restore").unwrap();
+    let blocked_target = dir.path().join("blocked.sqlite");
+    assert_eq!(snapshot(&blocked_target).unwrap_err().code, "STORAGE_ERROR");
+    assert!(!blocked_target.exists());
+    assert_eq!(fs::read(marker).unwrap(), b"unfinished restore");
 }
 
 #[test]

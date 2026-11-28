@@ -2,6 +2,7 @@ pub mod cli;
 pub mod closeout;
 pub mod common;
 pub mod memory;
+pub mod mcp;
 pub mod context;
 pub mod data;
 pub mod database;

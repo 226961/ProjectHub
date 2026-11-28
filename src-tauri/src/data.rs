@@ -218,14 +218,18 @@ impl DataManager {
         let candidate = preview.workspace.join("candidate.sqlite");
         verify_candidate(&candidate, &preview.staged_hash)?;
         let recovery = preview.workspace.join("recovery.sqlite");
-        // The newest committed state, not the state at preview time. Any failure here
-        // happens before the marker, close, or a change to the live SQLite/WAL/SHM.
-        create_snapshot(db.connection()?, &recovery)?;
+        // 先拒绝已有恢复点，随后独占数据库；独占锁内再取最新快照，避免抢锁期间其他进程写入被漏掉。
+        if path_exists(&recovery)? {
+            return Err(AppError::storage("恢复点已存在，禁止覆盖"));
+        }
         verify_candidate(&candidate, &preview.staged_hash)?;
-        write_marker(parent, &preview.operation, "pending")?;
-
+        let lock = db.begin_exclusive_maintenance()?;
         let switched = (|| -> AppResult<Value> {
-            db.close()?;
+            let source = Connection::open_with_flags(&preview.live, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            create_snapshot(&source, &recovery)?;
+            source.close().map_err(|(_, error)| error)?;
+            verify_candidate(&candidate, &preview.staged_hash)?;
+            write_marker(parent, &preview.operation, "pending")?;
             quarantine(&preview.live, &preview.workspace.join("original"))?;
             copy_new(&candidate, &preview.live)?;
             after_switch(&preview.live)?;
@@ -246,7 +250,10 @@ impl DataManager {
             Ok(json!({"recovery_directory": preview.workspace}))
         })();
         match switched {
-            Ok(value) => Ok(value),
+            Ok(value) => {
+                db.complete_exclusive_maintenance(lock)?;
+                Ok(value)
+            }
             Err(original) => {
                 if let Err(close_error) = db.close() {
                     // Drop the remaining handle and fail closed, never hand an old or
@@ -257,12 +264,14 @@ impl DataManager {
                     )));
                 }
                 let rollback = (|| -> AppResult<()> {
-                    recover_interrupted(&preview.live)
-                        .map_err(|e| AppError::storage(e.to_string()))?;
+                    if path_exists(&marker)? {
+                        recover_interrupted(&preview.live)
+                            .map_err(|e| AppError::storage(e.to_string()))?;
+                    }
                     // If evidence is missing, reject before Database::open can create.
                     regular_file(&preview.live)?;
                     validate_file(&preview.live)?;
-                    *db = Database::open(&db.file)?;
+                    *db = Database::open_after_locked_recovery(&db.file, lock)?;
                     Ok(())
                 })();
                 match rollback {

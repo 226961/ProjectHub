@@ -81,6 +81,12 @@ fn fixture_tree(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
             let entry = entry.unwrap();
             let path = entry.path();
             let relative = path.strip_prefix(root).unwrap().to_path_buf();
+            // 数据库锁是跨进程稳定协调文件，不属于备份/恢复业务数据快照。
+            if relative == Path::new("project-hub.sqlite.lock")
+                || relative == Path::new("project-hub.sqlite.lock.gate")
+            {
+                continue;
+            }
             if entry.file_type().unwrap().is_dir() {
                 entries.insert(relative, None);
                 visit(root, &path, entries);
@@ -112,7 +118,7 @@ fn quarantine_dir(recovery: &Path) -> PathBuf {
 }
 
 #[test]
-fn pending_rolls_back_even_valid_live_and_preserves_its_database_wal_and_shm() {
+fn pending_rolls_back_even_valid_live_and_preserves_all_sqlite_sidecars() {
     let dir = fixture();
     let file = dir.path().join("project-hub.sqlite");
     let recovery = recovery_file(dir.path());
@@ -121,16 +127,14 @@ fn pending_rolls_back_even_valid_live_and_preserves_its_database_wal_and_shm() {
     let live_before = fs::read(&file).unwrap();
     let recovery_before = fs::read(&recovery).unwrap();
     // Deliberately incomplete sidecars represent a crash, not an active SQLite writer.
-    fs::write(
-        dir.path().join("project-hub.sqlite-wal"),
-        b"interrupted WAL",
-    )
-    .unwrap();
-    fs::write(
-        dir.path().join("project-hub.sqlite-shm"),
-        b"interrupted SHM",
-    )
-    .unwrap();
+    let sidecars = [
+        ("-wal", b"interrupted WAL".as_slice()),
+        ("-shm", b"interrupted SHM".as_slice()),
+        ("-journal", b"interrupted rollback journal".as_slice()),
+    ];
+    for (suffix, bytes) in sidecars {
+        fs::write(dir.path().join(format!("project-hub.sqlite{suffix}")), bytes).unwrap();
+    }
     write_marker(dir.path(), "pending", OPERATION);
 
     recover_interrupted(&file).unwrap();
@@ -139,12 +143,12 @@ fn pending_rolls_back_even_valid_live_and_preserves_its_database_wal_and_shm() {
     assert_eq!(fs::read(&recovery).unwrap(), recovery_before);
     assert!(!dir.path().join("restore-state.json").exists());
     let quarantine = quarantine_dir(&recovery);
-    assert_eq!(fs::read_dir(&quarantine).unwrap().count(), 3);
+    assert_eq!(fs::read_dir(&quarantine).unwrap().count(), 4);
     assert_eq!(
         fs::read(quarantine.join("project-hub.sqlite")).unwrap(),
         live_before
     );
-    for (suffix, expected) in [("-wal", b"interrupted WAL"), ("-shm", b"interrupted SHM")] {
+    for (suffix, expected) in sidecars {
         let name = format!("project-hub.sqlite{suffix}");
         assert_eq!(fs::read(quarantine.join(&name)).unwrap(), expected);
         assert!(!dir.path().join(name).exists());
@@ -158,6 +162,18 @@ fn pending_rolls_back_even_valid_live_and_preserves_its_database_wal_and_shm() {
     );
     let reopened = Database::open(&file).unwrap();
     assert_eq!(note(reopened.connection().unwrap()), "恢复前的值🙂");
+}
+
+#[test]
+fn missing_main_with_orphan_journal_is_not_initialized() {
+    let dir = fixture();
+    let file = dir.path().join("project-hub.sqlite");
+    let orphan = dir.path().join("project-hub.sqlite-journal");
+    fs::write(&orphan, b"unresolved rollback evidence").unwrap();
+    let error = Database::open(&file).err().expect("应拒绝建空库");
+    assert!(error.message.contains("主文件缺失"));
+    assert!(!file.exists());
+    assert_eq!(fs::read(&orphan).unwrap(), b"unresolved rollback evidence");
 }
 
 #[test]
