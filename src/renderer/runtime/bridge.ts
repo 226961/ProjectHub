@@ -40,6 +40,7 @@ const api: ProjectHubAPI = {
   system: {
     getStatus: () => call(IPC.systemStatus),
     getAiStats: input => call(IPC.systemAiStats, input),
+    getEvalReport: () => call('system:eval-report'),
   },
   settings: {
     getStartupNote: () => call(IPC.getStartupNote),

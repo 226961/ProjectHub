@@ -449,13 +449,32 @@ pub fn prepare(conn: &Connection, raw: Value) -> AppResult<PreparedRetrieval> {
     c::project(conn, &project_id)?;
     let sources = collect_sources(conn, &project_id, input.task_id.as_deref())?;
     sync_index(conn, &project_id, &sources, input.task_id.as_deref())?;
-    let model = if input.allow_remote_embedding {
-        std::env::var("PROJECTHUB_EMBEDDING_MODEL")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-    } else {
-        None
-    };
+    let model = std::env::var("PROJECTHUB_LOCAL_EMBEDDING_DIR")
+        .ok()
+        .map(|d| d.trim().to_owned())
+        .filter(|d| !d.is_empty())
+        .map(|dir| {
+            std::env::var("PROJECTHUB_LOCAL_EMBEDDING_NAME")
+                .ok()
+                .map(|n| n.trim().to_owned())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| {
+                    std::path::Path::new(&dir)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|n| format!("{n}-local"))
+                        .unwrap_or_else(|| "bge-m3-local".to_owned())
+                })
+        })
+        .or_else(|| {
+            if input.allow_remote_embedding {
+                std::env::var("PROJECTHUB_EMBEDDING_MODEL")
+                    .ok()
+                    .filter(|v| !v.trim().is_empty())
+            } else {
+                None
+            }
+        });
     let mut documents = recall(conn, &project_id, &input.query, &sources, model.as_deref())?;
     if !input.source_types.is_empty() {
         let allowed: HashSet<&str> = ["memory", "issue", "decision", "task", "snapshot"].into_iter().collect();
@@ -481,7 +500,7 @@ pub fn worker_request(prepared: &PreparedRetrieval) -> Value {
 }
 
 /// 按项目、来源标识和内容哈希读取用户选中的短历史上下文。
-pub fn load_selections(
+pub(crate) fn load_selections(
     conn: &Connection,
     project_id: &str,
     selections: &[crate::ai_evidence::RetrievedSelection],
@@ -501,16 +520,21 @@ pub fn load_selections(
     Ok(result)
 }
 
-/// 校验 Python 结果上限并只缓存内容哈希仍匹配的向量。
+/// 校验 Python 结果上限并只缓存内容哈希仍匹配的向量（兼容带 `{ok, result}` 封套与已解包结果）。
 pub fn finish(conn: &Connection, prepared: PreparedRetrieval, raw: Value) -> AppResult<Value> {
-    let envelope: WorkerEnvelope = serde_json::from_value(raw)
-        .map_err(|_| AppError::new("AI_ERROR", "检索子进程返回格式无效"))?;
-    if !envelope.ok {
-        return Err(AppError::new("AI_ERROR", "检索子进程未能完成请求"));
-    }
-    let output = envelope
-        .result
-        .ok_or_else(|| AppError::new("AI_ERROR", "检索子进程未返回结果"))?;
+    let output: WorkerResult = if raw.get("ok").is_some() {
+        let envelope: WorkerEnvelope = serde_json::from_value(raw)
+            .map_err(|_| AppError::new("AI_ERROR", "检索子进程返回格式无效"))?;
+        if !envelope.ok {
+            return Err(AppError::new("AI_ERROR", "检索子进程未能完成请求"));
+        }
+        envelope
+            .result
+            .ok_or_else(|| AppError::new("AI_ERROR", "检索子进程未返回结果"))?
+    } else {
+        serde_json::from_value(raw)
+            .map_err(|_| AppError::new("AI_ERROR", "检索子进程返回格式无效"))?
+    };
     if output.items.len() > prepared.top_k
         || output.token_budget != prepared.token_budget
         || output.used_tokens > prepared.token_budget

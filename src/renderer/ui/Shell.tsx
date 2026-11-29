@@ -3,7 +3,7 @@ import type {ProjectSummary} from '../../shared/projects'
 import {Icon,type IconName} from './Icon'
 import {useUnsavedChanges} from './UnsavedChanges'
 import s from './Shell.module.css'
-export type View='history'|'overview'|'workspace'|'tasks'|'requirements'|'handoff'|'decisions'|'memory'|'resources'|'system'|'data'
+export type View='history'|'overview'|'workspace'|'tasks'|'requirements'|'handoff'|'decisions'|'memory'|'resources'|'system'|'data'|'eval'
 type PageBlock={dirty:boolean;busy:boolean}
 const NavigationContext=createContext<{register:(id:symbol,state:PageBlock|null)=>void;request:(action:()=>void)=>void}|null>(null)
 export function usePageNavigationBlock(dirty:boolean,busy:boolean){
@@ -15,13 +15,13 @@ export function usePageNavigation(){
  const navigation=useContext(NavigationContext)
  return navigation?.request??((action:()=>void)=>action())
 }
-const links:{id:View;label:string;icon:IconName}[]=[{id:'overview',label:'项目总览',icon:'grid'},{id:'history',label:'执行历史',icon:'clock'},{id:'system',label:'系统信息',icon:'settings'},{id:'data',label:'备份与恢复',icon:'database'}]
+const links:{id:View;label:string;icon:IconName}[]=[{id:'overview',label:'项目总览',icon:'grid'},{id:'history',label:'执行历史',icon:'clock'},{id:'system',label:'系统信息',icon:'settings'},{id:'eval',label:'模型评测',icon:'card'},{id:'data',label:'备份与恢复',icon:'database'}]
 const projectLinks:{id:Extract<View,'workspace'|'tasks'|'requirements'|'handoff'|'decisions'|'memory'|'resources'>;label:string}[]=[
  {id:'workspace',label:'概览'},{id:'tasks',label:'阶段与任务'},{id:'requirements',label:'需求池'},{id:'handoff',label:'交接卡'},
  {id:'decisions',label:'技术决策'},{id:'memory',label:'记忆与恢复'},{id:'resources',label:'资料与 Git'},
 ]
 const projectViews=new Set<View>(projectLinks.map(link=>link.id))
-export const viewTitles:Record<View,string>={history:'执行历史与待验收',overview:'项目总览',workspace:'项目概览',resources:'资料与 Git',tasks:'阶段与任务',requirements:'需求池',handoff:'项目交接卡',decisions:'技术决策',memory:'记忆与恢复',system:'系统信息',data:'设置与数据 / 备份与恢复'}
+export const viewTitles:Record<View,string>={history:'执行历史与待验收',overview:'项目总览',workspace:'项目概览',resources:'资料与 Git',tasks:'阶段与任务',requirements:'需求池',handoff:'项目交接卡',decisions:'技术决策',memory:'记忆与恢复',system:'系统信息',data:'设置与数据 / 备份与恢复',eval:'模型评测'}
 export interface ProjectNavProps {active:View;onNavigate:(view:View)=>void;disabled?:boolean}
 interface ShellProps {active:View;projectName:string|null;projects:ProjectSummary[];busy:boolean;breadcrumb:string;onNavigate:(view:View)=>void;onProject:(id:string)=>void;onCurrentProject?:(id:string)=>void;activeProjectId?:string;children:ReactNode}
 /** 项目内页签只负责呈现和派发目标，离开保护由宿主回调统一处理。 */

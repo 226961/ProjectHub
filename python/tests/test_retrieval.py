@@ -106,6 +106,15 @@ def test_trim_and_cosine_edge_cases() -> None:
     assert cosine_similarity([0.0, 0.0], [1.0, 0.0]) == 0.0
 
 
+def test_local_embedding_runs_hybrid_without_remote_permission() -> None:
+    """本地 ONNX 向量模型（is_local=True）无需开启远程外发即可直接启用混合检索。"""
+    local_client = FakeEmbeddingClient()
+    local_client.is_local = True  # type: ignore[attr-defined]
+    result = retrieve_context(_request(allow_remote_embedding=False), local_client)
+    assert result.usage.mode == "HYBRID"
+    assert len(result.new_embeddings) == 3
+
+
 def test_empty_candidate_list_returns_safe_empty_result() -> None:
     """无候选时返回空结果，不要求远端服务配置。"""
     result = retrieve_context(_request(documents=[]), None)

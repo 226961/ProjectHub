@@ -117,10 +117,14 @@ def retrieve_context(
     new_embeddings: list[ComputedEmbeddingItem] = []
     vector_ranks: dict[int, int] = {}
 
-    if not request.allow_remote_embedding:
+    if embedding_client is None:
+        fallback_reason = (
+            "未开启远程向量外发，使用本地全文检索"
+            if not request.allow_remote_embedding
+            else "未配置 PROJECTHUB_EMBEDDING_MODEL 或密钥，自动降级为本地全文检索"
+        )
+    elif not request.allow_remote_embedding and not getattr(embedding_client, "is_local", False):
         fallback_reason = "未开启远程向量外发，使用本地全文检索"
-    elif embedding_client is None:
-        fallback_reason = "未配置 PROJECTHUB_EMBEDDING_MODEL 或密钥，自动降级为本地全文检索"
     else:
         try:
             missing_docs = [doc for doc in docs if not doc.embedding]

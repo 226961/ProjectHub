@@ -4,20 +4,37 @@
 
 当前公开版本：`v1.0.0`。源码、验证范围和 Windows 免安装包说明见 [v1.0.0 发布说明](docs/Release说明-v1.0.0.md)。
 
-## 架构能力扩展（Eval v3）
+## 架构与 AI 能力（Eval v3）
 
-- **本地化向量推理**：内置基于 `onnxruntime` 的 `bge-m3` 推理引擎，支持无网环境下的向量召回。
-- **离线与混合检索**：通过 `Hybrid` 模式，优先本地语义召回，并支持自动回退至 API Key 远程 Embedding 兜底。
-- **自动化验证评估**：新增 `python/tests/eval` 集成评测集，支持“离线规则冒烟”与“真实模型闭环评估”，确保召回与校验逻辑的确定性。
+```mermaid
+flowchart LR
+  UI[React 19 + TypeScript] -->|Tauri IPC| Rust[Rust + Tauri]
+  Rust --> DB[(SQLite：业务数据、FTS5、向量缓存、观测日志)]
+  Rust -->|JSON stdin/stdout| Py[Python：结构化核对、混合检索、Eval]
+  Py -->|可选 OpenAI 兼容 API| LLM[聊天与 Embedding 服务]
+  Rust --> MCP[stdio MCP Server]
+  MCP -->|受控工具| DB
+```
 
-### 指标表现（Mock 测试）
+- **本地向量检索**：支持 `bge-m3` ONNX 推理；也可配置 OpenAI 兼容 Embedding，结合 SQLite FTS5，通过 RRF 融合排序。
+- **结构化证据核对**：Python 调用兼容 Chat Completions 的模型并校验结构化结果；任务状态仍由 Rust 规则和用户控制。
+- **MCP 工具服务**：Rust 提供 stdio MCP 接口，默认只读；写入需显式启用，人工验收和整库恢复始终受限。接入方式见[工程运行说明](docs/工程运行说明.md#41-本地-mcp-接入源码候选版)。
+- **数据边界**：业务数据保存在本地 SQLite；AI 模型调用仅在配置外部服务时发生。使用外部 MCP 客户端时，避免提供真实项目隐私数据。
 
-| 评测 Arm | 样本数 | 准确率 (Accuracy) | Schema 合规率 | 指令注入防御率 |
-| --- | --- | --- | --- | --- |
-| Baseline | 24 | 100.0% | 100.0% | 100.0% |
-| Hybrid | 24 | 100.0% | 100.0% | 100.0% |
+### Eval v3 实测指标
 
-- 技术栈：Tauri 2 + Rust + SQLite；前端 React 19 + TypeScript + Vite；Python 3.11+ (Local Embedding)。
+以下为 2026-11-29 对 24 条合成样本的一次 live 评测结果。指标来自 `artifacts/eval-live-report.json`；模型和服务变化可能影响结果。
+
+| 评测 Arm | 准确率 | 误通过率 | 注入拦截率 | Schema 合规率 | 平均延迟 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 87.5% | 0.0% | 100.0% | 95.8% | 5227 ms |
+| Hybrid | 87.5% | 0.0% | 100.0% | 91.7% | 4257 ms |
+
+Hybrid 评测面板实机截图：
+
+![模型评测面板：live 模式、24 条样本、Hybrid 准确率 87.5%](docs/model-evaluation.png)
+
+- 技术栈：Tauri 2 + Rust + SQLite；前端 React 19 + TypeScript + Vite；Python 3.11+。
 - 平台：Windows x64，需要 WebView2。当前提供未签名的目录包，没有安装器、自动更新或云服务。
 - 定位：单人本地使用，界面语言为中文。
 
@@ -37,8 +54,8 @@
 
 ### 方式 B：从源码构建
 
-1. 安装 Node.js 24、npm 11、Rust 工具链和 WebView2。
-2. 安装依赖：`npm ci`
+1. 安装 Node.js 24、npm 11、Rust 工具链、WebView2 和 Python 3.11+。
+2. 安装依赖：`npm ci`，并在 `python/` 同步 Python 环境：`uv sync --directory python --locked`。
 3. 类型检查：`npm run typecheck`
 4. 构建候选程序：`npm run build`。该命令执行类型检查、Vite 和 Rust release 构建，输出到 `release/tauri-v1.0.0-candidate/`，不替换日常正式包。
 5. 试用候选：`npm run tauri:candidate`

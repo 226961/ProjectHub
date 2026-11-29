@@ -110,6 +110,10 @@ class LocalBgeM3EmbeddingClient:
     def model_name(self) -> str:
         return self._config.model_name
 
+    @property
+    def is_local(self) -> bool:
+        return True
+
     def embed(self, texts: list[str]) -> RawEmbeddings:
         """批量计算本地文本向量，返回 L2 归一化后的稠密向量列表。"""
         if not texts:
@@ -170,6 +174,10 @@ class FallbackEmbeddingClient:
     @property
     def model_name(self) -> str:
         return self._active_model
+
+    @property
+    def is_local(self) -> bool:
+        return getattr(self._primary, "is_local", False)
 
     def embed(self, texts: list[str]) -> RawEmbeddings:
         try:

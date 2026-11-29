@@ -49,6 +49,12 @@ it('installation always uses the Tauri command rather than a leftover preload AP
  expect(invoke).toHaveBeenCalledWith('project_hub_invoke',{channel:'projects:list',input:null})
  expect(old).not.toHaveBeenCalled()
 })
+it('eval report uses the current Tauri runtime bridge',async()=>{
+ const invoke=vi.fn().mockResolvedValue({ok:true,value:{mode:'live'}})
+ vi.stubGlobal('window',{__TAURI__:{core:{invoke}}});installRuntimeBridge()
+ expect(await window.projectHub.system.getEvalReport()).toEqual({ok:true,value:{mode:'live'}})
+ expect(invoke).toHaveBeenCalledWith('project_hub_invoke',{channel:'system:eval-report',input:null})
+})
 it('without a Tauri runtime an obsolete API cannot silently report success',async()=>{
  const old=vi.fn().mockResolvedValue({ok:true,value:[]}),host={projectHub:{projects:{list:old}}}
  vi.stubGlobal('window',host);installRuntimeBridge()

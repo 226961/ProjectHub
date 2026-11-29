@@ -90,6 +90,17 @@ fn migration_11_creates_trigram_fts_and_reuses_vector_cache() {
         )
         .unwrap();
     assert!(count >= 1);
+
+    // 验证 ai_worker::run_module 解包后的无 ok 封套结果同样可被 finish 正常解析（线上真实调用路径）
+    let second = prepared(&mut f, "CJK 子串");
+    let unwrapped = json!({"items":[{"source_type":"task","source_id":f.task,"title":"FTS5 trigram","content":"SQLite 检索中英文子串","score":0.03,"bm25_rank":1,"vector_rank":null,"truncated":false}],"used_tokens":30,"token_budget":500,"new_embeddings":[],"usage":{"mode":"BM25_ONLY","embedding_model":null,"embedded_count":0,"input_tokens":0,"latency_ms":1,"fallback_reason":null}});
+    let unwrapped_res = retrieval::finish(
+        f.service.database.connection_mut().unwrap(),
+        second,
+        unwrapped,
+    )
+    .unwrap();
+    assert_eq!(unwrapped_res["items"][0]["source_id"], f.task);
 }
 
 #[test]

@@ -1,6 +1,7 @@
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::path::Path;
 
+/// 读取离线或实测生成的模型评测报告 JSON。
 pub fn get_eval_report(root: &Path) -> Result<Value, String> {
     let report_path = root.join("artifacts").join("eval-live-report.json");
     if !report_path.exists() {

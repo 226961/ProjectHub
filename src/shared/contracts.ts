@@ -9,6 +9,14 @@ import type { SupervisionAPI } from './supervision'
 import type { CloseoutAPI } from './closeout'
 import type { TransferAPI } from './transfer'
 
+export interface EvalReport {
+  mode: string
+  dataset: string
+  sample_count: number
+  baseline: { verdict_accuracy: number }
+  hybrid: { verdict_accuracy: number }
+}
+
 export type Result<T> = { ok: true; value: T } | { ok: false; error: { code: 'INVALID_INPUT' | 'STORAGE_ERROR' | 'CONFLICT' | 'NOT_FOUND' | 'BUSINESS_RULE'; message: string } }
 /** 新增类操作回执查询入参：operation 决定可查范围，归属用于防止跨项目/跨任务读取。 */
 export interface MutationReceiptInput {
@@ -75,6 +83,7 @@ export interface ProjectHubAPI {
   system: {
     getStatus(): Promise<Result<SystemStatus>>
     getAiStats(input?: { project_id?: string }): Promise<Result<AiObservabilityStats>>
+    getEvalReport(): Promise<Result<EvalReport>>
   }
   settings: {
     getStartupNote(): Promise<Result<string>>
