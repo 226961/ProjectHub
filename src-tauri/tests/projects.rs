@@ -335,6 +335,177 @@ fn win32_directory_normalization_uniqueness_and_relink() {
 }
 
 #[test]
+fn directory_dedup_normalizes_legacy_paths_without_rewriting_them() {
+    let mut f = Fixture::new();
+    let owner = f.create("历史项目");
+    let legacy = format!("Z:/missing-{}/parent/../project//", req());
+    f.db.connection().unwrap().execute(
+        "UPDATE projects SET directory=?1 WHERE id=?2",
+        rusqlite::params![legacy, owner],
+    ).unwrap();
+    let before = f.detail(&owner);
+    let history = f.count("activity_logs");
+    let receipts = f.count("mutation_requests");
+    let normalized = legacy.replace("parent/../", "").to_ascii_lowercase();
+    code(f.call("projects:save", json!({"request_id":req(),"data":{
+        "name":"重复绑定","directory":normalized
+    }})), "BUSINESS_RULE");
+    assert_eq!(f.detail(&owner), before);
+    assert_eq!(f.count("projects"), 1);
+    assert_eq!(f.count("activity_logs"), history);
+    assert_eq!(f.count("mutation_requests"), receipts);
+}
+
+#[cfg(windows)]
+mod directory_aliases {
+    use super::*;
+    use std::{path::Path, process::Command};
+
+    /// 在隔离夹具内建立真实 NTFS 目录联接；失败时直接让测试失败，不跳过路径验证。
+    fn junction(f: &Fixture, target: &Path, name: &str) -> PathBuf {
+        let alias = f._dir.path().join(name);
+        let output = Command::new("cmd")
+            .args(["/D", "/C", "mklink", "/J"])
+            .arg(alias.to_str().unwrap().replace('/', "\\"))
+            .arg(target.to_str().unwrap().replace('/', "\\"))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "创建测试目录联接失败：{:?}", output);
+        assert_eq!(fs::canonicalize(&alias).unwrap(), fs::canonicalize(target).unwrap());
+        alias
+    }
+
+    /// 通过真实项目保存入口登记路径，返回业务响应，便于断言冲突和事务回滚。
+    fn bind(f: &mut Fixture, path: &Path) -> error::AppResult<Value> {
+        f.call("projects:save", json!({"request_id":req(),"data":{
+            "name":"路径去重夹具","directory":path.to_str().unwrap()
+        }}))
+    }
+
+    /// 使用当前项目修订构造显式确认的重新关联请求，不修改正式数据库。
+    fn relink_input(f: &mut Fixture, project: &str, path: &Path) -> Value {
+        json!({"request_id":req(),"project_id":project,
+            "expected_revision":f.detail(project)["project"]["revision"],
+            "directory":path.to_str().unwrap(),"confirmed_same_project":true})
+    }
+
+    #[test]
+    fn directory_dedup_rejects_junction_aliases_in_both_binding_orders() {
+        for alias_first in [false, true] {
+            let mut f = Fixture::new();
+            let real = f._dir.path().join("real");
+            fs::create_dir(&real).unwrap();
+            let alias = junction(&f, &real, "alias");
+            let (first, duplicate) = if alias_first { (&alias, &real) } else { (&real, &alias) };
+            let owner = bind(&mut f, first).unwrap()["id"].as_str().unwrap().to_owned();
+            let before = f.detail(&owner);
+            let receipts = f.count("mutation_requests");
+            code(bind(&mut f, duplicate), "BUSINESS_RULE");
+            let extended = fs::canonicalize(&real).unwrap();
+            code(bind(&mut f, &extended), "BUSINESS_RULE");
+            assert_eq!(f.detail(&owner), before);
+            assert_eq!(f.count("projects"), 1);
+            assert_eq!(f.count("mutation_requests"), receipts);
+        }
+    }
+
+    #[test]
+    fn directory_dedup_checks_legacy_aliases_without_changing_saved_records() {
+        let mut f = Fixture::new();
+        let real = f._dir.path().join("real");
+        fs::create_dir(&real).unwrap();
+        let alias = junction(&f, &real, "alias");
+        let owner = f.create("历史联接");
+        let legacy = format!("{}/./", alias.to_str().unwrap().replace('\\', "/"));
+        f.db.connection().unwrap().execute(
+            "UPDATE projects SET directory=?1 WHERE id=?2",
+            rusqlite::params![legacy, owner],
+        ).unwrap();
+        let before = f.detail(&owner);
+        code(bind(&mut f, &real), "BUSINESS_RULE");
+        assert_eq!(f.detail(&owner), before);
+        assert_eq!(f.count("projects"), 1);
+    }
+
+    #[test]
+    fn directory_dedup_resolves_existing_ancestors_for_missing_descendants() {
+        let mut f = Fixture::new();
+        let real = f._dir.path().join("real");
+        fs::create_dir(&real).unwrap();
+        let alias = junction(&f, &real, "alias");
+        let future = real.join("not-created/nested");
+        let owner = bind(&mut f, &future).unwrap()["id"].as_str().unwrap().to_owned();
+        let before = f.detail(&owner);
+        code(bind(&mut f, &alias.join("not-created/nested")), "BUSINESS_RULE");
+        bind(&mut f, &alias.join("not-created/nested-other")).unwrap();
+        assert!(!future.exists(), "登记目录不能创建项目源码目录");
+        assert_eq!(f.detail(&owner), before);
+        assert_eq!(f.count("projects"), 2);
+    }
+
+    #[test]
+    fn directory_dedup_relink_conflicts_roll_back_and_failed_requests_can_retry() {
+        let mut f = Fixture::new();
+        let real = f._dir.path().join("real");
+        fs::create_dir(&real).unwrap();
+        let alias = junction(&f, &real, "alias");
+        let owner = bind(&mut f, &real).unwrap()["id"].as_str().unwrap().to_owned();
+        let other = f.create("待重新关联");
+        let before = f.detail(&other);
+        let history = f.count("activity_logs");
+        let receipts = f.count("mutation_requests");
+        let input = relink_input(&mut f, &other, &alias);
+        code(f.call("data:relink", input.clone()), "BUSINESS_RULE");
+        assert_eq!(f.detail(&other), before);
+        assert_eq!(f.count("activity_logs"), history);
+        assert_eq!(f.count("mutation_requests"), receipts);
+        // 使用同一失败请求号改填未占用路径，证明失败未写入幂等回执。
+        let mut retry = input;
+        retry["directory"] = json!(f._dir.path().join("other").to_str().unwrap());
+        let result = f.ok("data:relink", retry.clone());
+        let after = f.detail(&other);
+        assert_eq!(f.ok("data:relink", retry.clone()), result);
+        let file = f.db.file.clone();
+        f.db.close().unwrap();
+        f.db = Database::open(&file).unwrap();
+        assert_eq!(f.ok("data:relink", retry), result);
+        assert_eq!(f.detail(&other), after);
+        assert_eq!(f.detail(&owner)["project"]["directory"], real.to_str().unwrap().replace('/', "\\"));
+    }
+
+    #[test]
+    fn directory_dedup_excludes_self_without_bypassing_relink_confirmation_or_revision() {
+        let mut f = Fixture::new();
+        let real = f._dir.path().join("real");
+        fs::create_dir(&real).unwrap();
+        let alias = junction(&f, &real, "alias");
+        let owner = bind(&mut f, &real).unwrap()["id"].as_str().unwrap().to_owned();
+        let mut save = json!({"request_id":req(),"id":owner,"expected_revision":1,
+            "data":{"name":"仅编辑名称","directory":real.to_str().unwrap()}});
+        f.ok("projects:save", save.clone());
+        save["request_id"] = json!(req());
+        save["expected_revision"] = json!(2);
+        save["data"]["directory"] = json!(alias.to_str().unwrap());
+        code(f.call("projects:save", save), "BUSINESS_RULE");
+        let input = relink_input(&mut f, &owner, &alias);
+        let mut unconfirmed = input.clone();
+        unconfirmed["confirmed_same_project"] = json!(false);
+        code(f.call("data:relink", unconfirmed), "INVALID_INPUT");
+        let mut stale = input.clone();
+        stale["expected_revision"] = json!(1);
+        code(f.call("data:relink", stale), "CONFLICT");
+        let result = f.ok("data:relink", input.clone());
+        let after = f.detail(&owner);
+        assert_eq!(after["project"]["directory"], alias.to_str().unwrap().replace('/', "\\"));
+        assert_eq!(after["project"]["revision"], 3);
+        assert_eq!(after["history"][0]["action"], "project.relinked");
+        assert_eq!(f.ok("data:relink", input), result);
+        assert_eq!(f.detail(&owner), after);
+        assert_eq!(f.count("projects"), 1);
+    }
+}
+
+#[test]
 fn project_history_failure_rolls_back_and_same_request_retries() {
     let mut f = Fixture::new();
     let input = json!({"request_id":req(),"data":{"name":"atomic"}});

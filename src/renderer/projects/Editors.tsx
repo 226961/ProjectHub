@@ -6,6 +6,7 @@ import { projectStatusLabels, taskStatusLabels, type Project, type Phase, type T
 import { FormPanel, TextField, PriorityField, unwrap, type ConflictComparison } from './FormPanel'
 import type { Editor } from './ProjectView'
 import s from './workspace.module.css'
+import {useFormDraft} from '../ui/FormDraft'
 
 type Props = { onCancel: () => void; onSaved: (id: string) => Promise<void>; onUpdated?:()=>Promise<void> }
 export function ProjectForm({ project, ...callbacks }: Props & { project?: Project }) {
@@ -20,7 +21,8 @@ export function ProjectForm({ project, ...callbacks }: Props & { project?: Proje
     catch (error) { setPickerError(String(error)) }
     finally { setPicking(false) }
   }
-  return <FormPanel title={project ? '编辑项目' : '注册项目'} {...callbacks} payload={payload} save={request_id => window.projectHub.projects.saveProject({ ...payload, request_id })} label="保存项目">
+  const draft=useFormDraft({scope:[project?.id??'new','project'],values:{data,tags},reference:project??null,restore:input=>{setData({...input.data,directory:project?.directory??input.data.directory});setTags(input.tags)}})
+  return <FormPanel draft={draft} title={project ? '编辑项目' : '注册项目'} {...callbacks} payload={payload} save={request_id => window.projectHub.projects.saveProject({ ...payload, request_id })} label="保存项目">
     <TextField label="项目名称（必填）" value={data.name} onChange={name => setData({ ...data, name })} maxLength={100} required />
     <label>本地目录（可后补）<input readOnly value={data.directory ?? ''} placeholder="未关联目录" /></label>
     {!project?.directory && <div className={s.actions}><button type="button" className={s.secondary} onClick={() => void choose()} disabled={picking}>选择已有目录</button>{data.directory && <button type="button" className={s.link} onClick={() => setData({ ...data, directory: null })}>暂不关联</button>}</div>}
@@ -37,7 +39,8 @@ function PhaseForm({ detail, item, ...callbacks }: Props & { detail: ProjectDeta
   const [reason, setReason] = useState('')
   const changesGoal = item?.id === detail.project.current_phase_id && data.goal !== item?.goal
   const payload = { project_id: detail.project.id, id: item?.id, expected_revision: item?.revision, data, reason }
-  return <FormPanel title={item ? '编辑阶段' : '新增阶段'} {...callbacks} payload={payload} save={request_id => window.projectHub.projects.savePhase({ ...payload, request_id })} label={changesGoal ? "确认修改当前阶段目标" : "保存阶段"}>
+  const draft=useFormDraft({scope:[detail.project.id,'phase',item?.id??'new'],values:{data,reason},reference:item??null,restore:input=>{setData(input.data);setReason(input.reason)}})
+  return <FormPanel draft={draft} title={item ? '编辑阶段' : '新增阶段'} {...callbacks} payload={payload} save={request_id => window.projectHub.projects.savePhase({ ...payload, request_id })} label={changesGoal ? "确认修改当前阶段目标" : "保存阶段"}>
     <TextField label="阶段名称（必填）" value={data.name} onChange={name => setData({ ...data, name })} maxLength={100} required />
     <TextField label="阶段目标" value={data.goal} onChange={goal => setData({ ...data, goal })} multiline maxLength={10000} />
     {changesGoal && <TextField label="目标变更原因（必填）" value={reason} onChange={setReason} required />}
@@ -92,7 +95,8 @@ function TaskForm({ detail: initialDetail, item: initialItem, ...callbacks }: Pr
       {label:'优先级',original:draft.priority,latest:latest.item.priority},
     ],apply:()=>{setBase(latest);setImpactConfirmed(false);setReopenConfirmed(false)}}
   }
-  return <FormPanel title={item ? '编辑任务' : '新增任务'} {...callbacks} onConflict={item?reviewConflict:undefined} payload={payload} dirtyValues={dirtyValues} disabled={changesContent&&!impactConfirmed||needsReopen&&(!reopenConfirmed||!reopenReason.trim())} save={request_id => window.projectHub.projects.saveTask({ ...payload, request_id })} readReceipt={request_id => window.projectHub.receipts.read({ operation: 'task.save', request_id, project_id: payload.project_id })} label={clearsFocus ? '确认移动并清除关注' : '保存任务'}>
+  const draft=useFormDraft({scope:[detail.project.id,'task',item?.id??'new'],values:dirtyValues,reference:item??null,restore:input=>{setData(input.data);setReason(input.reason);setReopenReason(input.reopenReason);setImpactConfirmed(false);setReopenConfirmed(false)}})
+  return <FormPanel draft={draft} title={item ? '编辑任务' : '新增任务'} {...callbacks} onConflict={item?reviewConflict:undefined} payload={payload} dirtyValues={dirtyValues} disabled={changesContent&&!impactConfirmed||needsReopen&&(!reopenConfirmed||!reopenReason.trim())} save={request_id => window.projectHub.projects.saveTask({ ...payload, request_id })} readReceipt={request_id => window.projectHub.receipts.read({ operation: 'task.save', request_id, project_id: payload.project_id })} label={clearsFocus ? '确认移动并清除关注' : '保存任务'}>
     <TextField label="任务标题（必填）" value={data.title} onChange={title => setContent('title',title)} maxLength={150} required />
     <label>所属阶段<select aria-label="所属阶段" value={data.phase_id ?? ''} onChange={e => setData({ ...data, phase_id: e.target.value || null })}><option value="">暂不排入阶段</option>{detail.phases.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
     <PriorityField value={data.priority} onChange={priority => setData({ ...data, priority })} />
@@ -115,7 +119,8 @@ function MainlineForm({ detail, ...callbacks }: Props & { detail: ProjectDetail 
   const [reason, setReason] = useState('')
   const tasks = detail.tasks.filter(t => t.phase_id === phaseId && !['CANCELLED','DEFERRED','ACCEPTED'].includes(t.status))
   const payload = { project_id: detail.project.id, expected_revision: detail.project.revision, phase_id: phaseId, task_id: taskId, reason }
-  return <FormPanel title="调整主线" {...callbacks} payload={payload} save={request_id => window.projectHub.projects.setMainline({ ...payload, request_id })} label="确认调整主线">
+  const draft=useFormDraft({scope:[detail.project.id,'mainline'],values:{phaseId,taskId,reason},reference:detail.project,restore:input=>{setPhaseId(input.phaseId);setTaskId(input.taskId);setReason(input.reason)}})
+  return <FormPanel draft={draft} title="调整主线" {...callbacks} payload={payload} save={request_id => window.projectHub.projects.setMainline({ ...payload, request_id })} label="确认调整主线">
     <p className={s.muted}>当前阶段代表主要目标。切换阶段会清空原关注选择；不会自动修改任何任务状态。</p>
     <label>当前阶段<select aria-label="当前阶段" value={phaseId ?? ''} onChange={e => { setPhaseId(e.target.value || null); setTaskId(null) }}><option value="">不设置当前阶段</option>{detail.phases.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
     <label>当前关注任务<select aria-label="当前关注任务" value={taskId ?? ''} disabled={!phaseId} onChange={e => setTaskId(e.target.value || null)}><option value="">不设置关注任务</option>{tasks.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
@@ -149,7 +154,8 @@ function TaskStatusForm({ detail: initialDetail, item: initialItem, ...callbacks
       {label:'阻塞原因',original:item.block_reason,latest:latest.item.block_reason},
     ],apply:()=>{setBase(latest);setReopenConfirmed(false)}}
   }
-  return <FormPanel title="调整任务状态" {...callbacks} onConflict={reviewConflict} payload={payload} dirtyValues={{status,reason,reopenReason}} disabled={!canTransition||needsReopen&&(!reopenConfirmed||!reopenReason.trim())} save={request_id => window.projectHub.projects.transitionTask({ ...payload, request_id })} label="确认任务状态">
+  const draft=useFormDraft({scope:[detail.project.id,'task-status',item.id],values:{status,reason,reopenReason},reference:item,restore:input=>{setStatus(input.status);setReason(input.reason);setReopenReason(input.reopenReason);setReopenConfirmed(false)}})
+  return <FormPanel draft={draft} title="调整任务状态" {...callbacks} onConflict={reviewConflict} payload={payload} dirtyValues={{status,reason,reopenReason}} disabled={!canTransition||needsReopen&&(!reopenConfirmed||!reopenReason.trim())} save={request_id => window.projectHub.projects.transitionTask({ ...payload, request_id })} label="确认任务状态">
     <p>{item.title} · 当前：{taskStatusLabels[item.status]}</p>
     <label>新任务状态<select aria-label="新任务状态" value={status} onChange={e=>{setStatus(e.target.value as TaskStatus|'RESUME');setReopenConfirmed(false)}}>{evidenceStatus(item.status)&&<option value={item.status} disabled>{taskStatusLabels[item.status]}</option>}{!canTransition&&status!==item.status&&<option value={status} disabled>原选择已失效，请重新选择</option>}{(['PLANNED','IN_PROGRESS','BLOCKED','DEFERRED','CANCELLED'] as const).map(value => <option key={value} value={value}>{taskStatusLabels[value]}</option>)}{item.status==='BLOCKED'&&<option value="RESUME">恢复阻塞前状态</option>}</select></label>
     <TextField label={status==='BLOCKED'||clearsFocus?'变更原因（必填）':'变更原因（可选）'} required={status==='BLOCKED'||clearsFocus} value={reason} onChange={setReason} multiline />

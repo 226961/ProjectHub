@@ -33,6 +33,7 @@ it('smoke schema expectations match current and explicitly selected legacy relea
  expect(expectedSmokeSchemaVersion('1.0.0','base')).toBe(schema)
  expect(expectedSmokeSchemaVersion('1.0.0','native')).toBe(schema)
  expect(expectedSmokeSchemaVersion('1.0.0','u1')).toBe(schema)
+ expect(expectedSmokeSchemaVersion('1.1.0','base')).toBe(schema)
  expect(expectedSmokeSchemaVersion('0.4.0','base')).toBe(10)
  expect(expectedSmokeSchemaVersion('0.3.0','base')).toBe(6)
  expect(expectedSmokeSchemaVersion('0.2.0','base')).toBe(5)

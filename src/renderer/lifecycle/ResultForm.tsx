@@ -6,6 +6,7 @@ import {EvidenceCheckPanel} from './EvidenceCheckPanel'
 import {taskStatusLabels} from '../../shared/projects'
 import {FormPanel,TextField,unwrap,type ConflictComparison} from '../projects/FormPanel'
 import s from '../projects/workspace.module.css'
+import {useFormDraft} from '../ui/FormDraft'
 export type RecordPurpose='execution'|'verification'|'acceptance'|'combined'
 type ResultFormProps={flow:FlowDetail;onClose:()=>void;onSaved:()=>Promise<void>;initialPurpose?:RecordPurpose;onStateChange?:(dirty:boolean,busy:boolean)=>void;onChangeStatus?:()=>void}
 export function ResultForm({flow:initialFlow,onClose,onSaved,onStateChange,initialPurpose='execution',onChangeStatus}:ResultFormProps){
@@ -90,7 +91,13 @@ export function ResultForm({flow:initialFlow,onClose,onSaved,onStateChange,initi
   execution:newExecution?checkExecution:null,
   verification:{method,scope,command,passed:verificationResult==='PASS',covers_scope:covers,notes,references},
  }:null
- return   <FormPanel heading="h2" title="登记结果" guardCancel={false} onStateChange={onStateChange} disabled={acceptanceUnavailable||missingTarget||unsubmitted||staleResolves.length>0||staleSnapshot||requiresReopen} dirtyValues={dirtyValues} onCancel={onClose} onSaved={onSaved} payload={payload} save={request_id=>window.projectHub.flow.record({...payload,request_id} as Parameters<typeof window.projectHub.flow.record>[0])} readReceipt={request_id=>window.projectHub.flow.recordReceipt({...key,request_id})} onConflict={reviewConflict} label="保存结果记录">
+ // 只恢复输入和原目标，人工验收决定、覆盖声明及模型上下文选择必须重新确认。
+ const draft=useFormDraft({scope:[key.project_id,'result',key.task_id],values:dirtyValues,reference:flow.task,restore:input=>{
+  setPurpose(input.purpose);setExecutionId(input.executionId);setActor(input.actor);setOutcome(input.outcome);setSummary(input.summary);setState(input.state);setSnapshotId(input.snapshotId)
+  setHasVerification(input.includeVerification);setMethod(input.method);setScope(input.scope);setCommand(input.command);setVerificationResult(input.verificationResult);setCovers(false);setNotes(input.notes);setReferences(input.references);setResolves(input.resolves)
+  setHasAcceptance(false);setDecision('');setAcceptanceNotes(input.acceptanceNotes);setRetrievedSelection([]);setRetrievalContext([])
+ }})
+ return   <FormPanel draft={draft} heading="h2" title="登记结果" guardCancel={false} onStateChange={onStateChange} disabled={acceptanceUnavailable||missingTarget||unsubmitted||staleResolves.length>0||staleSnapshot||requiresReopen} dirtyValues={dirtyValues} onCancel={onClose} onSaved={onSaved} payload={payload} save={request_id=>window.projectHub.flow.record({...payload,request_id} as Parameters<typeof window.projectHub.flow.record>[0])} readReceipt={request_id=>window.projectHub.flow.recordReceipt({...key,request_id})} onConflict={reviewConflict} label="保存结果记录">
    <label>登记目的<select aria-label="登记目的" value={purpose} onChange={e=>changePurpose(e.target.value as RecordPurpose)}><option value="execution">登记执行结果</option><option value="verification">补充实际验证</option><option value="acceptance">作出人工验收</option><option value="combined">组合登记（一次提交）</option></select></label>
    <p className={s.muted}>只登记本次实际完成的事项。执行成功不等于验证通过或人工验收。</p>
    {acceptanceUnavailable&&<p role="alert" className={s.warning}>当前后端验收前置条件未满足，请先补充有效验证。快捷入口不自动确认验收。</p>}

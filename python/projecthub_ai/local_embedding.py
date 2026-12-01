@@ -192,13 +192,32 @@ class FallbackEmbeddingClient:
             return res
 
 
+class LocalEmbeddingCache:
+    """仅供串行工作进程复用一个本地模型；不保留请求、远程客户端或外发权限。"""
+
+    def __init__(self) -> None:
+        """初始化空缓存，首次检索才加载 ONNX 模型和分词器。"""
+        self._config: LocalEmbeddingConfig | None = None
+        self._client: LocalBgeM3EmbeddingClient | None = None
+
+    def get(self, config: LocalEmbeddingConfig) -> LocalBgeM3EmbeddingClient:
+        """按配置返回已加载模型；配置变更时替换缓存，加载失败直接向调用方抛出。"""
+        if self._client is None or self._config != config:
+            self._client = None
+            self._config = None
+            client = LocalBgeM3EmbeddingClient(config)
+            self._config, self._client = config, client
+        return self._client
+
+
 def resolve_embedding_client(
     *,
     allow_remote: bool,
     embedding_model_override: str | None = None,
     local_dir: str | Path | None = None,
+    local_cache: LocalEmbeddingCache | None = None,
 ) -> EmbeddingClient | None:
-    """按“本地 ONNX 优先 → API Key 兜底 → None（降级 BM25）”解析向量客户端。"""
+    """按本次外发权限构造客户端；可复用本地缓存，失败时远程兜底或返回 None 降级 BM25。"""
     remote_client: EmbeddingClient | None = None
     if allow_remote:
         remote_cfg = EmbeddingConfig.from_env_optional(model_override=embedding_model_override)
@@ -212,7 +231,12 @@ def resolve_embedding_client(
     )
     if local_cfg is not None:
         try:
-            local_client = LocalBgeM3EmbeddingClient(local_cfg)
+            local_client = (
+                local_cache.get(local_cfg)
+                if local_cache is not None
+                else LocalBgeM3EmbeddingClient(local_cfg)
+            )
+            # 包装器必须逐请求重建，防止上次允许的远程兜底泄漏给本次本地检索。
             return FallbackEmbeddingClient(primary=local_client, fallback=remote_client)
         except ModelInvocationError:
             return remote_client

@@ -3,6 +3,7 @@ import type {Decision,DecisionDetail} from '../../shared/decisions'
 import type {ProjectDetail,Task} from '../../shared/projects'
 import {FormPanel,TextField,unwrap} from './FormPanel'
 import s from './workspace.module.css'
+import {useFormDraft} from '../ui/FormDraft'
 
 type Tasks=Pick<Task,'id'|'title'>[]
 type ListProps={decisions:Decision[];tasks:Tasks;onEdit:(decision?:Decision)=>void;onHistory:(id:string)=>void}
@@ -38,7 +39,8 @@ export function DecisionsPanel({projectId,tasks,onEdit}:{projectId:string;tasks:
 export function DecisionForm({detail,item,onCancel,onSaved}:{detail:ProjectDetail;item?:Decision;onCancel:()=>void;onSaved:(id:string)=>Promise<void>}){
  const [data,setData]=useState({title:item?.title??'',conclusion:item?.conclusion??'',rationale:item?.rationale??'',task_id:item?.task_id??null,alternatives:item?.alternatives??'',impact:item?.impact??''})
  const payload={project_id:detail.project.id,id:item?.id??null,expected_revision:item?.revision??null,data}
- return <FormPanel title={item?'修订技术决策':'新增技术决策'} onCancel={onCancel} onSaved={onSaved} payload={payload} save={request_id=>window.projectHub.decisions.save({...payload,request_id})} label={item?'保存修订':'保存决策'}>
+ const draft=useFormDraft({scope:[detail.project.id,'decision',item?.id??'new'],values:data,reference:item??null,restore:setData})
+ return <FormPanel draft={draft} title={item?'修订技术决策':'新增技术决策'} onCancel={onCancel} onSaved={onSaved} payload={payload} save={request_id=>window.projectHub.decisions.save({...payload,request_id})} label={item?'保存修订':'保存决策'}>
  <p className={s.muted}>所属项目：{detail.project.name}。修订会保留之前的结论、理由和关联；不自动改变任务或主线。</p>
  <TextField label="决策标题（必填）" value={data.title} onChange={title=>setData({...data,title})} required maxLength={150}/>
  <TextField label="决策结论（必填）" value={data.conclusion} onChange={conclusion=>setData({...data,conclusion})} required multiline maxLength={10000}/>

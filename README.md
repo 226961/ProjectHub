@@ -2,7 +2,7 @@
 
 本地优先的个人项目管理与交接记录桌面应用。它记录项目目标、阶段、任务、需求池和当前主线，保存不可变的交接快照，并把“执行 / 验证 / 人工验收”分开登记。工具不会自动运行 AI、不会替用户验收，也不提供云端同步。
 
-当前公开版本：`v1.0.0`。源码、验证范围和 Windows 免安装包说明见 [v1.0.0 发布说明](docs/Release说明-v1.0.0.md)。
+当前公开版本：`v1.0.0`。源码、验证范围和 Windows 免安装包说明见 [v1.0.0 发布说明](docs/Release说明-v1.0.0.md)。源码已进入 `1.1.0` 开发，尚未发布。
 
 ## 架构与 AI 能力（Eval v3）
 
@@ -57,7 +57,7 @@ Hybrid 评测面板实机截图：
 1. 安装 Node.js 24、npm 11、Rust 工具链、WebView2 和 Python 3.11+。
 2. 安装依赖：`npm ci`，并在 `python/` 同步 Python 环境：`uv sync --directory python --locked`。
 3. 类型检查：`npm run typecheck`
-4. 构建候选程序：`npm run build`。该命令执行类型检查、Vite 和 Rust release 构建，输出到 `release/tauri-v1.0.0-candidate/`，不替换日常正式包。
+4. 构建候选程序：`npm run build`。该命令执行类型检查、Vite 和 Rust release 构建，输出到 `release/tauri-v<版本号>-candidate/`（当前源码为 `tauri-v1.1.0-candidate/`），不替换日常正式包。
 5. 试用候选：`npm run tauri:candidate`
 
 开发模式用 `npm run dev`，数据目录为 `data/tauri/dev`。所有数据都写在工程根的 `data/tauri/` 下，`live`、`candidate`、`dev` 互相隔离；该目录已被 Git 忽略，不会上传。
@@ -71,9 +71,9 @@ Hybrid 评测面板实机截图：
 | `npm test` | 运行 Vitest 前端与桥接测试 |
 | `npm run test:rust` | 运行 Rust 后端回归测试（使用锁文件） |
 | `npm run build` | 类型检查、Vite 与 Rust release 构建，输出候选桌面端及受控 CLI |
-| `npm run release:live` | 自动备份现行 live 库与旧程序，将候选程序切换为正式入口 |
-| `npm run package:portable` | 把已有候选整理为 v1.0.0 Windows x64 ZIP，不含用户数据 |
-| `npm run cli -- <channel> [json]` | 源码仓库内通过受控 CLI 读写本地数据（封禁人工验收与整库恢复，免安装 ZIP 不含 CLI） |
+| `npm run release:live` | 锁内快照后切换正式程序与启动器（Windows，需先退出所有 ProjectHub 进程） |
+| `npm run package:portable` | 把已有候选整理为当前版本的 Windows x64 ZIP，不含用户数据 |
+| `npm run cli -- <channel> [json]` | 受控 CLI；默认 live，要求安全能力及匹配的现有数据库，不自动升级正式库；免安装 ZIP 不含 CLI |
 | `npm run dev` | 启动 Tauri 开发窗口 |
 | `npm run tauri:candidate` | 运行候选程序，使用独立候选数据目录 |
 

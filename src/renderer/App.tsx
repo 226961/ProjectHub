@@ -16,7 +16,8 @@ import {unwrap} from './projects/FormPanel'
 import {Shell,viewTitles,type View} from './ui/Shell'
 import {useSetViewState,ViewStateProvider} from './ui/ViewState'
 import s from './projects/workspace.module.css'
-export function App(){return <ViewStateProvider><Workspace/></ViewStateProvider>}
+import {FormDraftProvider} from './ui/FormDraft'
+export function App(){return <FormDraftProvider><ViewStateProvider><Workspace/></ViewStateProvider></FormDraftProvider>}
 export function projectSection(view:View):ProjectSection {
  return view==='workspace'?'workspace':view==='tasks'?'tasks':view==='requirements'?'requirements':view==='decisions'?'decisions':view==='resources'?'resources':view==='memory'?'memory':'handoff'
 }

@@ -27,7 +27,8 @@ fn canonical(path: &Path) -> AppResult<PathBuf> {
     }
     Ok(path)
 }
-fn resolve_ancestor(path: &Path) -> AppResult<PathBuf> {
+/// 解析路径最近的现存祖先并接回缺失后缀，返回去除 Windows 扩展前缀的真实路径；不创建目录，无法解析时返回错误。
+pub(crate) fn resolve_ancestor(path: &Path) -> AppResult<PathBuf> {
     let mut base = path.to_path_buf();
     let mut missing = Vec::new();
     while !base.exists() {

@@ -3,6 +3,8 @@ pub mod ai_observability;
 pub mod ai_worker;
 pub mod eval_bridge;
 pub mod retrieval;
+pub mod release_guard;
+mod release_switch;
 pub mod cli;
 pub mod closeout;
 pub mod common;

@@ -261,6 +261,134 @@ fn snapshot_keeps_original_schema_and_refuses_pending_restore() {
     assert_eq!(fs::read(marker).unwrap(), b"unfinished restore");
 }
 
+/// 新 CLI 默认及显式 live 操作旧库时必须拒绝，不能创建迁移快照或改变旧数据。
+#[test]
+fn live_cli_rejects_old_database_without_migration() {
+    use project_hub_core::database::{APPLICATION_ID, MIGRATIONS};
+    let dir = fixture();
+    fs::write(dir.path().join("package.json"), r#"{"name":"project-hub"}"#).unwrap();
+    let live = dir.path().join("data/tauri/live");
+    fs::create_dir_all(&live).unwrap();
+    let file = live.join("project-hub.sqlite");
+    let conn = rusqlite::Connection::open(&file).unwrap();
+    conn.execute_batch(MIGRATIONS[0]).unwrap();
+    conn.pragma_update(None, "application_id", APPLICATION_ID).unwrap();
+    conn.pragma_update(None, "user_version", 1).unwrap();
+    drop(conn);
+    let before = fs::read(&file).unwrap();
+    for profile in [None, Some("live")] {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_projecthub-cli"));
+        command.arg("--projecthub-root").arg(dir.path());
+        if let Some(value) = profile { command.args(["--profile", value]); }
+        let output = command.arg("projects:list").output().unwrap();
+        assert!(!output.status.success(), "旧库不得被 CLI 自动升级");
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(body["error"]["code"], "STORAGE_ERROR");
+        assert_eq!(fs::read(&file).unwrap(), before);
+        assert!(!live.join("pre-upgrade").exists());
+    }
+}
+
+/// 正式库缺失、结构较新或恢复未完成时必须拒绝，且不改变数据库或恢复标记。
+#[test]
+fn live_cli_refuses_missing_newer_and_pending_databases() {
+    use project_hub_core::database::SCHEMA_VERSION;
+    let dir = fixture();
+    fs::write(dir.path().join("package.json"), r#"{"name":"project-hub"}"#).unwrap();
+    let live = dir.path().join("data/tauri/live");
+    fs::create_dir_all(&live).unwrap();
+    let file = live.join("project-hub.sqlite");
+    let run = || std::process::Command::new(env!("CARGO_BIN_EXE_projecthub-cli"))
+        .arg("--projecthub-root").arg(dir.path()).args(["--profile", "live", "projects:list"])
+        .output().unwrap();
+    let missing = run();
+    assert!(!missing.status.success());
+    assert!(!file.exists());
+    drop(Database::open(&file).unwrap());
+    let conn = rusqlite::Connection::open(&file).unwrap();
+    conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1).unwrap();
+    drop(conn);
+    let before = fs::read(&file).unwrap();
+    let newer = run();
+    assert!(!newer.status.success());
+    assert_eq!(fs::read(&file).unwrap(), before);
+    let conn = rusqlite::Connection::open(&file).unwrap();
+    conn.pragma_update(None, "user_version", SCHEMA_VERSION).unwrap();
+    drop(conn);
+    let before = fs::read(&file).unwrap();
+    let marker = live.join("restore-state.json");
+    fs::write(&marker, b"pending restore").unwrap();
+    let pending = run();
+    assert!(!pending.status.success());
+    assert_eq!(fs::read(&file).unwrap(), before);
+    assert_eq!(fs::read(&marker).unwrap(), b"pending restore");
+}
+
+/// 当前结构的正式库允许正常读写，写入后由独立连接回读。
+#[test]
+fn live_cli_reads_and_writes_current_database() {
+    let dir = fixture();
+    fs::write(dir.path().join("package.json"), r#"{"name":"project-hub"}"#).unwrap();
+    let live = dir.path().join("data/tauri/live");
+    fs::create_dir_all(&live).unwrap();
+    let file = live.join("project-hub.sqlite");
+    drop(Database::open(&file).unwrap());
+    let run = |channel: &str, input: Option<String>| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_projecthub-cli"));
+        command.arg("--projecthub-root").arg(dir.path()).arg(channel);
+        if let Some(value) = input { command.arg(value); }
+        command.output().unwrap()
+    };
+    let input = json!({"request_id":new_id(),"data":{"name":"合成 CLI 项目"}}).to_string();
+    let saved = run("projects:save", Some(input));
+    assert!(saved.status.success(), "{}", String::from_utf8_lossy(&saved.stdout));
+    let listed = run("projects:list", None);
+    assert!(listed.status.success());
+    let result: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert_eq!(result["value"].as_array().unwrap().len(), 1);
+    let conn = rusqlite::Connection::open_with_flags(&file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    assert_eq!(conn.query_row("SELECT name FROM projects", [], |r| r.get::<_, String>(0)).unwrap(), "合成 CLI 项目");
+}
+
+/// 发布前快照可读取旧版 live 库，但不能触发源库升级。
+#[test]
+fn live_cli_snapshot_preserves_old_schema() {
+    use project_hub_core::database::{validate_file, APPLICATION_ID, MIGRATIONS};
+    let dir = fixture();
+    fs::write(dir.path().join("package.json"), r#"{"name":"project-hub"}"#).unwrap();
+    let live = dir.path().join("data/tauri/live");
+    fs::create_dir_all(&live).unwrap();
+    let file = live.join("project-hub.sqlite");
+    let conn = rusqlite::Connection::open(&file).unwrap();
+    conn.execute_batch(MIGRATIONS[0]).unwrap();
+    conn.pragma_update(None, "application_id", APPLICATION_ID).unwrap();
+    conn.pragma_update(None, "user_version", 1).unwrap();
+    drop(conn);
+    let before = fs::read(&file).unwrap();
+    let target = dir.path().join("snapshot.sqlite");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_projecthub-cli"))
+        .arg("--projecthub-root").arg(dir.path()).arg("system:snapshot")
+        .arg(json!({"target":target}).to_string()).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+    assert_eq!(validate_file(&target).unwrap(), 1);
+    assert_eq!(fs::read(&file).unwrap(), before);
+    assert!(!live.join("pre-upgrade").exists());
+}
+
+/// 非正式 profile 继续允许 CLI 在隔离路径初始化数据库。
+#[test]
+fn cli_initializes_dev_and_candidate_profiles() {
+    let dir = fixture();
+    fs::write(dir.path().join("package.json"), r#"{"name":"project-hub"}"#).unwrap();
+    for profile in ["dev", "candidate"] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_projecthub-cli"))
+            .arg("--projecthub-root").arg(dir.path()).args(["--profile", profile, "projects:list"])
+            .output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+        assert!(dir.path().join("data/tauri").join(profile).join("project-hub.sqlite").exists());
+    }
+}
+
 #[test]
 fn cli_end_to_end_parse_and_execute_on_isolated_test_profile() {
     let dir = fixture();

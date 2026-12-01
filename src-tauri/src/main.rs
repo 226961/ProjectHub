@@ -147,12 +147,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         })
         .build(tauri::generate_context!())?;
-    app.run(|app, event| {
-        if let tauri::RunEvent::ExitRequested { api, .. } = event {
+    app.run(|app, event| match event {
+        tauri::RunEvent::ExitRequested { api, .. } => {
             if app.state::<Backend>().active.load(Ordering::SeqCst) > 0 {
                 api.prevent_exit();
             }
         }
+        tauri::RunEvent::Exit => {
+            // 正常退出时回收本应用的常驻 AI 子进程，立即释放本地模型内存。
+            project_hub_core::ai_worker::shutdown();
+        }
+        _ => {}
     });
     Ok(())
 }

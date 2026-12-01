@@ -156,6 +156,10 @@ pub fn execute(command: CliCommand) -> AppResult<Value> {
         // 升级脚本需要备份原版本；仅取一致性快照，禁止打开源库时顺带迁移或恢复。
         paths.check_existing_data_dir()?;
         Database::open_for_snapshot(&paths.database_path())?
+    } else if command.profile == "live" {
+        // 正式库的建库、迁移和中断恢复必须由对应桌面端处理；CLI 只连接现有当前版本库。
+        paths.check_existing_data_dir()?;
+        Database::open_current(&paths.database_path(), true)?
     } else {
         paths.prepare()?;
         Database::open(&paths.database_path())?

@@ -280,6 +280,38 @@ pub fn create_snapshot(source: &Connection, target: &Path) -> AppResult<()> {
     Ok(())
 }
 
+/// 发布守卫：独占锁必须覆盖检查、快照和后续入口切换的完整时间。
+pub struct ReleaseDatabaseGuard {
+    _lock: DbLock,
+    pub snapshot_version: i64,
+}
+
+impl ReleaseDatabaseGuard {
+    /// 对已有数据库取得独占锁并创建一致性快照；拒绝缺库、恢复标记或非法侧车，不迁移源库。
+    /// 参数为数据库路径和全新快照目标；失败保留所有文件和可能的不完整快照。
+    pub fn acquire(file: &Path, target: &Path, timeout: Duration) -> AppResult<Self> {
+        let parent = file.parent().ok_or_else(|| AppError::storage("数据库路径无效"))?;
+        if !parent.is_dir() {
+            return Err(AppError::storage("正式数据目录不存在，拒绝发布"));
+        }
+        let lock = acquire_db_lock(file, LockMode::Exclusive, timeout)?;
+        match fs::symlink_metadata(parent.join("restore-state.json")) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+            Err(error) => return Err(error.into()),
+            Ok(_) => return Err(AppError::storage("数据库有未处理的恢复标记，拒绝发布")),
+        }
+        validate_sqlite_family(file)?;
+        if !file.is_file() {
+            return Err(AppError::storage("正式数据库不存在，拒绝发布并保留可能的恢复现场"));
+        }
+        let source = connect_existing(file, false)?;
+        let version = inspect(&source, false)?;
+        create_snapshot(&source, target)?;
+        source.close().map_err(|(_, error)| error)?;
+        Ok(Self { _lock: lock, snapshot_version: version })
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Marker {

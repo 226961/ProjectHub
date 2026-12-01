@@ -1,14 +1,9 @@
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{
-    io::{Read, Write},
-    path::Path,
-    process::{Command, Stdio},
-    sync::mpsc::{self, RecvTimeoutError},
-    thread,
-    time::{Duration, Instant},
-};
+use std::{path::Path, process::Command, time::Duration};
+
+mod process;
 
 const MAX_REQUEST: usize = 512 * 1024;
 const MAX_RESPONSE: usize = 128 * 1024;
@@ -100,7 +95,8 @@ struct Usage {
     schema_retried: bool,
 }
 
-/// 启动项目内 Python 模块：不使用 PATH、shell 或被管理项目的目录。
+/// 在项目专用常驻进程中执行核对或检索；校验命令、请求长度与密钥，返回强类型结果或有限错误。
+/// 进程按需启动并复用本地模型，空闲五分钟后回收；不使用 PATH、shell 或被管理项目目录。
 pub fn run_module(root: &Path, subcommand: &str, request: Value) -> AppResult<Value> {
     if !["check-evidence", "retrieve-context"].contains(&subcommand) {
         return Err(AppError::invalid("Python AI 子命令不受支持"));
@@ -135,10 +131,14 @@ pub fn run_module(root: &Path, subcommand: &str, request: Value) -> AppResult<Va
         "-B",
         "-m",
         "projecthub_ai.cli",
-        subcommand,
+        "worker",
     ]);
-    let (success, bytes) = run(command, input, WORKER_TIMEOUT)?;
-    decode(success, &bytes)
+    process::exchange(root, command, subcommand, request, WORKER_TIMEOUT)
+}
+
+/// 应用正常退出时关闭本进程创建的 AI 子进程，不影响用户或其他应用的 Python 进程。
+pub fn shutdown() {
+    process::shutdown();
 }
 
 /// 调用 Python 的结构化证据核对命令，并返回经过强类型校验的结果。
@@ -179,70 +179,6 @@ fn decode(success: bool, bytes: &[u8]) -> AppResult<Value> {
         )),
         _ => Err(error()),
     }
-}
-
-/// 并行读写管道，避免大请求阻塞截止时间；超时或协议错误只结束本次创建的子进程。
-fn run(mut command: Command, input: Vec<u8>, timeout: Duration) -> AppResult<(bool, Vec<u8>)> {
-    command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    }
-    let io_error = || AppError::new("AI_ERROR", "Python 核对子进程通信失败；仍可正常保存。");
-    let timeout_error = || AppError::new("AI_TIMEOUT", "AI 核对超时。请稍后重试；仍可正常保存。");
-    let mut child = command
-        .spawn()
-        .map_err(|_| AppError::new("AI_UNAVAILABLE", "无法启动项目的 Python，请检查虚拟环境。"))?;
-    let deadline = Instant::now() + timeout;
-    let result = (|| {
-        let mut stdin = child.stdin.take().ok_or_else(io_error)?;
-        let stdout = child.stdout.take().ok_or_else(io_error)?;
-        let writer = thread::spawn(move || stdin.write_all(&input));
-        let (send, recv) = mpsc::channel();
-        thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let result = stdout
-                .take((MAX_RESPONSE + 1) as u64)
-                .read_to_end(&mut bytes);
-            let _ = send.send(result.map(|_| bytes));
-        });
-        let output = recv
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .map_err(|error| match error {
-                RecvTimeoutError::Timeout => timeout_error(),
-                RecvTimeoutError::Disconnected => io_error(),
-            })?
-            .map_err(|_| io_error())?;
-        if output.len() > MAX_RESPONSE {
-            return Err(AppError::new(
-                "AI_INVALID_RESPONSE",
-                "核对结果超过长度限制；仍可正常保存。",
-            ));
-        }
-        loop {
-            if let Some(exit) = child.try_wait().map_err(|_| io_error())? {
-                // 进程退出后写管道不再阻塞；诊断进程失败时允许提前关闭 stdin。
-                let written = writer.join().map_err(|_| io_error())?;
-                if exit.success() {
-                    written.map_err(|_| io_error())?;
-                }
-                return Ok((exit.success(), output));
-            }
-            if Instant::now() >= deadline {
-                return Err(timeout_error());
-            }
-            thread::sleep(Duration::from_millis(10));
-        }
-    })();
-    if result.is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    result
 }
 
 #[cfg(test)]
