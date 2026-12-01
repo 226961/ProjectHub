@@ -357,6 +357,9 @@ for line in sys.stdin:
         let pool = WorkerPool::new(Duration::from_secs(60));
         let temp = tempfile::tempdir().unwrap();
         let marker = temp.path().join("calls.txt");
+        // 先用宽松截止时间完成解释器冷启动，避免并行测试负载下 1 秒超时在请求送达前触发。
+        let warm = call(&pool, Path::new("one"), json!({})).unwrap();
+        assert_eq!(warm["usage"]["n"], 1);
         let error = pool
             .call(
                 Path::new("one"),
