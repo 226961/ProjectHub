@@ -34,3 +34,6 @@ coverage/
 /python/.venv/
 /python/.pytest_cache/
 /python/**/__pycache__/
+
+# JetBrains IDE local settings
+/.idea/
