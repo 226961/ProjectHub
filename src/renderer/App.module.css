@@ -14,6 +14,15 @@
 .actions>span{margin-inline-start:auto}
 .message{font-size:12px;margin:12px 0;color:var(--muted)}
 .error{font-size:12px;color:var(--blocked);overflow-wrap:anywhere}
+.evalMeta{display:flex;flex-wrap:wrap;gap:12px 30px;margin:20px 0}
+.evalMeta dt{font-size:11px;color:var(--muted);margin-bottom:6px}
+.evalMeta dd{margin:0;font-size:13px;overflow-wrap:anywhere}
+.evalTableWrap{overflow-x:auto}
+.evalTable{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;text-align:left}
+.evalTable caption{text-align:left;font-weight:600;margin-bottom:10px}
+.evalTable th,.evalTable td{padding:10px 12px;border-bottom:1px solid var(--line)}
+.evalTable thead th{color:var(--muted);font-weight:500}
+.evalTable tbody th{font-weight:500}
 .footer{display:flex;flex-direction:column;gap:8px;color:var(--muted);font-size:11px}
 @media(max-width:820px){.page{padding:20px}.header{flex-wrap:wrap}}
 @media(max-width:520px){.grid{grid-template-columns:1fr}.full{grid-column:auto}}

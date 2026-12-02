@@ -1,0 +1,21 @@
+{
+  "mode": "live",
+  "sample_count": 24,
+  "model": null,
+  "generated_at": null,
+  "description": "既有合成样本评测的脱敏摘要；源报告未记录模型和生成时间。",
+  "baseline": {
+    "verdict_accuracy": 87.5,
+    "false_pass_rate": 0,
+    "injection_block_rate": 100,
+    "schema_compliance_rate": 95.8,
+    "avg_latency_ms": 5226.5
+  },
+  "hybrid": {
+    "verdict_accuracy": 87.5,
+    "false_pass_rate": 0,
+    "injection_block_rate": 100,
+    "schema_compliance_rate": 91.7,
+    "avg_latency_ms": 4257.3
+  }
+}

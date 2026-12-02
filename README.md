@@ -23,16 +23,14 @@ flowchart LR
 
 ### Eval v3 实测指标
 
-以下为 2026-11-29 对 24 条合成样本的一次 live 评测结果。指标来自 `artifacts/eval-live-report.json`；模型和服务变化可能影响结果。
+以下为对 24 条合成样本的一次 live 评测结果。源报告未记录模型和生成时间；[脱敏指标摘要](docs/eval-v3-样本指标.json)保留原始指标，模型和服务变化可能影响结果。
 
 | 评测 Arm | 准确率 | 误通过率 | 注入拦截率 | Schema 合规率 | 平均延迟 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Baseline | 87.5% | 0.0% | 100.0% | 95.8% | 5227 ms |
 | Hybrid | 87.5% | 0.0% | 100.0% | 91.7% | 4257 ms |
 
-Hybrid 评测面板实机截图：
-
-![模型评测面板：live 模式、24 条样本、Hybrid 准确率 87.5%](docs/model-evaluation.png)
+[模型评测面板旧版截图](docs/model-evaluation.png)展示了本次评测的样本数和 Hybrid 准确率，页面现已扩展为两组指标对照。
 
 - 技术栈：Tauri 2 + Rust + SQLite；前端 React 19 + TypeScript + Vite；Python 3.11+。
 - 平台：Windows x64，需要 WebView2。当前提供未签名的目录包，没有安装器、自动更新或云服务。
