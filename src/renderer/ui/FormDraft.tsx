@@ -1,5 +1,5 @@
-import {createContext,useContext,useEffect,useRef,useState,type ReactNode} from 'react'
-import {formDraftKey,parseFormDraft,updateFormDraft,type DraftSubmission,type LocalFormDraft} from './formDraftStorage'
+import {createContext,useContext,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react'
+import {findRevisionDraftKey,formDraftKey,parseFormDraft,updateFormDraft,type DraftSubmission,type LocalFormDraft} from './formDraftStorage'
 import s from '../projects/workspace.module.css'
 
 type DraftEnvironment={databasePath:string|null;loading:boolean;error:string}
@@ -41,18 +41,18 @@ export interface FormDraftControl {
 }
 
 /** 将表单的原始输入保存到本机；恢复必须显式触发，不持久化回调、模型授权或任务变更确认。 */
-type FormDraftOptions<T>={scope:readonly string[];values:T;restore:(values:T)=>void;reference:unknown}
-export function useFormDraft<T>({scope,values,restore,reference}:FormDraftOptions<T>):FormDraftControl {
+type FormDraftOptions<T>={scope:readonly string[];values:T;restore:(values:T)=>void;reference:unknown;template?:T;legacyRevisionScope?:boolean}
+export function useFormDraft<T>({scope,values,restore,reference,template:shape,legacyRevisionScope=false}:FormDraftOptions<T>):FormDraftControl {
  const environment=useContext(DraftEnvironmentContext)
  const storageKey=environment?.databasePath?formDraftKey(environment.databasePath,scope):null
  const fingerprint=JSON.stringify(values),referenceText=JSON.stringify(reference)
- const initial=useRef(fingerprint),template=useRef(values)
+ const initial=useRef(fingerprint),template=useRef(shape??values)
  const current=useRef({values,fingerprint,referenceText,restore})
  current.current={values,fingerprint,referenceText,restore}
  const [loadedKey,setLoadedKey]=useState<string|null>(null)
  const [recovery,setRecovery]=useState<LocalFormDraft<T>|null>(null)
  const [error,setError]=useState(''),[savedAt,setSavedAt]=useState<number|null>(null),[restored,setRestored]=useState(false),[referenceChanged,setReferenceChanged]=useState(false)
- const lastRaw=useRef<string|null>(null),lastSignature=useRef(''),submission=useRef<DraftSubmission|undefined>(undefined),paused=useRef(false)
+ const recordKey=useRef<string|null>(null),lastRaw=useRef<string|null>(null),lastSignature=useRef(''),submission=useRef<DraftSubmission|undefined>(undefined),paused=useRef(false)
  const recoveryRef=useRef(recovery);recoveryRef.current=recovery
 
  function persist(){
@@ -68,7 +68,7 @@ export function useFormDraft<T>({scope,values,restore,reference}:FormDraftOption
   try{
    const record:LocalFormDraft<T>={version:1,updatedAt:Date.now(),reference:input.referenceText,values:input.values,...(submission.current?{submission:submission.current}:{})}
    const raw=JSON.stringify(record)
-   updateFormDraft(window.localStorage,storageKey,lastRaw.current,raw)
+   updateFormDraft(window.localStorage,recordKey.current??storageKey,lastRaw.current,raw)
    lastRaw.current=raw;lastSignature.current=signature;setSavedAt(record.updatedAt);setError('')
   }catch(failure){paused.current=true;setError(failure instanceof Error?failure.message:'本地草稿保存失败，请先复制保留输入。')}
  }
@@ -85,9 +85,11 @@ export function useFormDraft<T>({scope,values,restore,reference}:FormDraftOption
  const leaveRef=useRef(leave);leaveRef.current=leave
  useEffect(()=>{
   if(!storageKey)return
-  paused.current=false;lastSignature.current='';submission.current=undefined;setSavedAt(null);setError('');setRestored(false)
+  paused.current=false;lastSignature.current='';submission.current=undefined;recordKey.current=storageKey;setSavedAt(null);setError('');setRestored(false)
   try{
-   const raw=window.localStorage.getItem(storageKey);lastRaw.current=raw
+   // 旧上下文曾把修订放进键里；仅该入口兼容读取，后续新草稿使用稳定键。
+   if(legacyRevisionScope)recordKey.current=findRevisionDraftKey(window.localStorage,storageKey)
+   const raw=window.localStorage.getItem(recordKey.current);lastRaw.current=raw
    const record=raw===null?null:parseFormDraft(raw,template.current)
    recoveryRef.current=record;setRecovery(record)
    setReferenceChanged(!!record&&record.reference!==current.current.referenceText)
@@ -105,7 +107,7 @@ export function useFormDraft<T>({scope,values,restore,reference}:FormDraftOption
 
  function remove(){
   if(!storageKey)return true
-  try{updateFormDraft(window.localStorage,storageKey,lastRaw.current,null);lastRaw.current=null;return true}
+  try{updateFormDraft(window.localStorage,recordKey.current??storageKey,lastRaw.current,null);lastRaw.current=null;recordKey.current=storageKey;return true}
   catch(failure){paused.current=true;setError(failure instanceof Error?failure.message:'本地草稿清理失败。');return false}
  }
  function clear(){
@@ -132,7 +134,7 @@ export function useFormDraft<T>({scope,values,restore,reference}:FormDraftOption
   try{
    if(!storageKey)return
    const raw=JSON.stringify(next)
-   updateFormDraft(window.localStorage,storageKey,lastRaw.current,raw);lastRaw.current=raw
+   updateFormDraft(window.localStorage,recordKey.current??storageKey,lastRaw.current,raw);lastRaw.current=raw
    recoveryRef.current=next;setRecovery(next)
    return attempt
   }catch(failure){setError(failure instanceof Error?failure.message:'无法更新草稿提交状态。');return}
@@ -141,8 +143,9 @@ export function useFormDraft<T>({scope,values,restore,reference}:FormDraftOption
 }
 
 /** 供条件渲染的内联表单接入草稿：钩子随表单一起挂载，初始值取挂载时的内容，不把生成前的空值当基线。 */
-export function WithFormDraft<T>({children,...options}:FormDraftOptions<T>&{children:(draft:FormDraftControl)=>ReactNode}){
+export function WithFormDraft<T>({children,onRecoveryChange,...options}:FormDraftOptions<T>&{children:(draft:FormDraftControl)=>ReactNode;onRecoveryChange?:(hasRecovery:boolean)=>void}){
  const draft=useFormDraft(options)
+ useLayoutEffect(()=>{onRecoveryChange?.(!!draft.recovery)},[draft.recovery,onRecoveryChange])
  return <>{children(draft)}</>
 }
 

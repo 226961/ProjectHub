@@ -51,7 +51,7 @@ fn text_and_uuid_match_js_contract_boundaries() {
     assert!(common::id("8c65811a-0932-9e73-b2c3-e45d871c1d80").is_err());
 }
 
-/// 响应丢失后的只读回执查询：仅五类操作可查，并强制项目/任务归属，不泄露其他请求。
+/// 响应丢失后的只读回执查询：校验允许的操作与项目/任务归属，不泄露其他请求。
 #[test]
 fn mutation_receipt_is_read_only_and_scope_checked() {
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -71,8 +71,8 @@ fn mutation_receipt_is_read_only_and_scope_checked() {
         ).unwrap();
     };
 
-    // 五类允许的操作均返回回执里的 id。
-    let operations = ["task.save", "requirement.save", "memory.issue-save", "memory.session-save"];
+    // 允许的项目级操作均返回原回执，新增上下文与项目状态查询仍须隔离项目和操作。
+    let operations = ["task.save", "requirement.save", "memory.issue-save", "memory.session-save", "context.save", "project.status"];
     let mut requests = Vec::new();
     for operation in operations {
         let request = common::new_id();
@@ -80,6 +80,10 @@ fn mutation_receipt_is_read_only_and_scope_checked() {
         insert(&request, operation, &json!({"request_id":request,"project_id":project}).to_string(), &json!({"id":"record-1"}).to_string());
         let result = common::mutation_receipt(db.connection().unwrap(), operation, &request, &project, None).unwrap();
         assert_eq!(result, json!({"id":"record-1"}));
+        assert_eq!(common::mutation_receipt(db.connection().unwrap(), operation, &request, &other_project, None).unwrap_err().code, "NOT_FOUND");
+        assert_eq!(common::mutation_receipt(db.connection().unwrap(), operation, &common::new_id(), &project, None).unwrap_err().code, "NOT_FOUND");
+        let other_operation = if operation == "task.save" { "context.save" } else { "task.save" };
+        assert_eq!(common::mutation_receipt(db.connection().unwrap(), other_operation, &request, &project, None).unwrap_err().code, "NOT_FOUND");
     }
 
     // 快照额外校验 task_id；归属不符统一 NOT_FOUND。
@@ -110,5 +114,5 @@ fn mutation_receipt_is_read_only_and_scope_checked() {
 
     // 查询是只读的：回执行数不因查询变化。
     let count: i64 = db.connection().unwrap().query_row("SELECT COUNT(*) FROM mutation_requests", [], |r| r.get(0)).unwrap();
-    assert_eq!(count, 8);
+    assert_eq!(count, 10);
 }

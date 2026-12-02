@@ -34,6 +34,10 @@ export interface MemoryAPI {
 }
 export interface RetrievedContextItem {doc_id:number;source_type:'memory'|'issue'|'decision'|'task'|'snapshot';source_id:string;content_hash:string;title:string;content:string;score:number;bm25_rank:number|null;vector_rank:number|null;truncated:boolean}
 export type RetrievedContextSelection=Pick<RetrievedContextItem,'source_type'|'source_id'|'content_hash'>
+/** 空检索列表也要给本地草稿提供完整元素形状，避免重载时丢失字段校验。 */
+export function emptyRetrievedContextItem():RetrievedContextItem {
+ return {doc_id:0,source_type:'memory',source_id:'',content_hash:'',title:'',content:'',score:0,bm25_rank:null,vector_rank:null,truncated:false}
+}
 export interface ContextRetrievalResult {items:RetrievedContextItem[];used_tokens:number;token_budget:number;usage:{mode:'HYBRID'|'BM25_ONLY';embedding_model:string|null;embedded_count:number;input_tokens:number;latency_ms:number;fallback_reason:string|null}}
 export interface ContextAPI {
  draft(input:z.input<typeof memoryQuery>):Promise<Result<ContextDraft>>

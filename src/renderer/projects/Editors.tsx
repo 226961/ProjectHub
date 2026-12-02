@@ -169,7 +169,8 @@ function TaskStatusForm({ detail: initialDetail, item: initialItem, ...callbacks
 function ProjectStatusForm({ detail, ...callbacks }: Props & { detail: ProjectDetail }) {
   const [status, setStatus] = useState<ProjectStatus>(detail.project.status)
   const payload = { project_id: detail.project.id, expected_revision: detail.project.revision, status }
-  return <FormPanel title="调整项目状态" {...callbacks} payload={payload} save={request_id => window.projectHub.projects.setProjectStatus({ ...payload, request_id })} label="确认项目状态">
+  const draft=useFormDraft({scope:[detail.project.id,'project-status'],values:{status},reference:detail.project,restore:input=>setStatus(input.status)})
+  return <FormPanel draft={draft} title="调整项目状态" {...callbacks} payload={payload} dirtyValues={{status}} save={request_id => window.projectHub.projects.setProjectStatus({ ...payload, request_id })} readReceipt={request_id=>window.projectHub.receipts.read({operation:'project.status',request_id,project_id:detail.project.id})} label="确认项目状态">
     <label>项目状态<select aria-label="项目状态" value={status} onChange={e => setStatus(e.target.value as ProjectStatus)}>{Object.entries(projectStatusLabels).map(([value,label]) => <option value={value} key={value}>{label}</option>)}</select></label>
     <p className={s.muted}>暂停或归档不会删除任何数据，当前阶段与关注任务保留。可以随时恢复为进行中。</p>
   </FormPanel>

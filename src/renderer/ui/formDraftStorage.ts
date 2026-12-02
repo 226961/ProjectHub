@@ -15,15 +15,37 @@ export function formDraftKey(databasePath:string,scope:readonly string[]):string
  return DRAFT_PREFIX+JSON.stringify([databasePath.replaceAll('\\','/').toLowerCase(),...scope])
 }
 
+/** 稳定键无草稿时，只读查找同库同表单最新修订的旧键；沿用原键恢复，不迁移或覆盖其他草稿。 */
+export function findRevisionDraftKey(storage:Storage,key:string):string {
+ if(storage.getItem(key)!==null)return key
+ const prefix=key.slice(0,-1)+','
+ let found=key,latest=0
+ for(let index=0;index<storage.length;index++){
+  const candidate=storage.key(index)
+  if(!candidate?.startsWith(prefix))continue
+  const suffix=candidate.slice(prefix.length)
+  if(!/^"[1-9]\d*"\]$/.test(suffix))continue
+  const revision=Number(suffix.slice(1,-2))
+  if(revision>latest){found=candidate;latest=revision}
+ }
+ return found
+}
+
 /** 用当前表单的输入形状检查本地缓存，允许未填完的文本，不把缓存当作业务校验或可信对象。 */
 function matchesShape(value:unknown,template:unknown):boolean {
- // 可选关联字段会在“未选择(null)”和“已选择(id)”之间切换，两种取值都按同一字段接受。
- if(template===null||typeof template==='string')return value===null||typeof value==='string'&&value.length<=150_000
+ // 可选关联字段和检索排名允许未选择(null)；值本身仍限制为短文本或有限数字。
+ if(template===null)return value===null||typeof value==='string'&&value.length<=150_000||typeof value==='number'&&Number.isFinite(value)
+ if(typeof template==='string')return value===null||typeof value==='string'&&value.length<=150_000
  if(typeof template==='boolean')return typeof value==='boolean'
  if(typeof template==='number')return typeof value==='number'&&Number.isFinite(value)
- if(Array.isArray(template))return Array.isArray(value)&&value.length<=200&&value.every(item=>typeof item==='string'&&item.length<=1000)
+ if(Array.isArray(template)){
+  if(!Array.isArray(value)||value.length>200)return false
+  if(template.length===0)return value.every(item=>typeof item==='string'&&item.length<=1000)
+  return value.every(item=>matchesShape(item,template[0]))
+ }
  if(typeof template!=='object'||!template||typeof value!=='object'||!value||Array.isArray(value))return false
  const expected=Object.keys(template),actual=Object.keys(value)
+ if(expected.length===0)return actual.length===0
  return expected.length===actual.length&&expected.every(key=>Object.hasOwn(value,key)&&matchesShape((value as Record<string,unknown>)[key],(template as Record<string,unknown>)[key]))
 }
 

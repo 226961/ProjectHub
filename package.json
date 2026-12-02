@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:ui": "vitest run",
+    "test:browser:drafts": "node --test tests/form-draft-entries-browser.test.mjs",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --locked --target-dir artifacts/tmp/tauri/target",
     "tauri:dev": "node scripts/tauri.mjs dev",
     "tauri:build": "node scripts/tauri.mjs build",
@@ -42,6 +43,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.2.1",
+    "playwright-core": "1.65.2",
     "typescript": "7.0.2",
     "vite": "8.3.6",
     "vitest": "5.1.0"
