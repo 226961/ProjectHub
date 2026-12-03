@@ -29,6 +29,13 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      # 发布安全回归需要由 Rust 测试构建的真实调试 CLI。
+      - name: Rust tests
+        run: npm run test:rust
+
       - name: Frontend tests
         run: npm test
 
@@ -68,12 +75,6 @@ jobs:
           uv sync --locked --extra local-embedding
           uv run pytest tests/ -rs
           uv run python tests/eval/run_eval.py --mode mock
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Rust tests
-        run: npm run test:rust
 
       - name: Build candidate
         run: npm run build
