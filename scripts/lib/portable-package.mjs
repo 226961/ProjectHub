@@ -53,9 +53,9 @@ export async function createPortablePackage(root) {
       'start "" "%PROJECTHUB_EXE%" --projecthub-root "%~dp0." --profile live',
       'if errorlevel 1 exit /b 1', 'exit /b 0', '',
     ].join('\r\n'),
-    '使用说明.md': `# Project Hub ${pkg.version} Windows 免安装试用包
+    '使用说明.md': `# Project Hub ${pkg.version} Windows 免安装包
 
-本地未发布、未签名的 Windows x64 程序，数据库结构 v${schemaVersion}。请安装 WebView2；普通使用不需要 Node.js、Rust 或管理员权限。候选包包含本地 MCP，接入及写入权限说明见工程运行说明 4.1 节。
+这是未签名的 Windows x64 程序，数据库结构 v${schemaVersion}。请安装 WebView2；普通使用不需要 Node.js、Rust 或管理员权限。本包包含本地 MCP，接入及写入权限说明见工程运行说明 4.1 节。
 
 ## 首次使用
 
@@ -103,7 +103,7 @@ export async function createPortablePackage(root) {
     const data = await readFile(join(staging, path))
     files.push({path, bytes:data.length, sha256:sha256(data)})
   }
-  const manifest = {format:1, appVersion:pkg.version, schemaVersion, platform:'windows-x64', status:'local-unpublished', signed:false, createdAt:new Date().toISOString(), files}
+  const manifest = {format:1, appVersion:pkg.version, schemaVersion, platform:'windows-x64', signed:false, createdAt:new Date().toISOString(), files}
   await writeFile(join(staging, 'release-info.json'), JSON.stringify(manifest, null, 2) + '\n', {flag:'wx'})
   const zip = join(directory, `${basename}.zip`)
   await new Promise((accept, reject) => {
