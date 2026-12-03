@@ -184,11 +184,11 @@ pub fn cached_mutation(conn: &Connection, operation: &str, input: &Value) -> App
     Ok(None)
 }
 
-/// 响应丢失后只读查询新增类操作的回执；仅允许受限操作并核对项目和任务归属，不执行写操作。
-/// operation 限定为 task.save/requirement.save/memory.issue-save/memory.session-save/snapshot.save；
-/// 快照还核对 payload 的 task_id，其余按 project_id 归属。不存在或不匹配统一返回 NOT_FOUND，避免泄露其他请求。
+/// 按连接、受限操作、请求号及归属只读查询写入回执，成功返回原保存结果，不执行写操作。
+/// operation 只允许下列已接入回执恢复的保存操作；快照额外核对 task_id，其余按 project_id 归属。
+/// 不存在或归属不匹配返回 NOT_FOUND，非法操作返回 INVALID_INPUT，损坏回执返回 STORAGE_ERROR。
 pub fn mutation_receipt(conn: &Connection, operation: &str, request_id: &str, project_id: &str, task_id: Option<&str>) -> AppResult<Value> {
-    if !matches!(operation, "task.save" | "requirement.save" | "memory.issue-save" | "memory.session-save" | "snapshot.save") {
+    if !matches!(operation, "task.save" | "requirement.save" | "memory.issue-save" | "memory.session-save" | "snapshot.save" | "context.save" | "project.status") {
         return Err(AppError::invalid("不允许查询此类回执"));
     }
     id(request_id)?;

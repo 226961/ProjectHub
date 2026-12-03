@@ -27,7 +27,8 @@ fn canonical(path: &Path) -> AppResult<PathBuf> {
     }
     Ok(path)
 }
-fn resolve_ancestor(path: &Path) -> AppResult<PathBuf> {
+/// 解析路径最近的现存祖先并接回缺失后缀，返回去除 Windows 扩展前缀的真实路径；不创建目录，无法解析时返回错误。
+pub(crate) fn resolve_ancestor(path: &Path) -> AppResult<PathBuf> {
     let mut base = path.to_path_buf();
     let mut missing = Vec::new();
     while !base.exists() {
@@ -108,6 +109,17 @@ impl RuntimePaths {
         }
         Ok(())
     }
+    /// 复核已存在的数据目录；外部工具调用不会创建数据目录或 WebView 缓存。
+    pub(crate) fn check_existing_data_dir(&self) -> AppResult<()> {
+        if !self.data_dir.is_dir() {
+            return Err(AppError::storage("数据目录不存在，请先启动对应桌面端初始化"));
+        }
+        if canonical(&self.data_dir)? != self.data_dir {
+            return Err(AppError::invalid("数据目录在启动后发生变化"));
+        }
+        Ok(())
+    }
+
     pub fn database_path(&self) -> PathBuf {
         self.data_dir.join("project-hub.sqlite")
     }

@@ -6,6 +6,7 @@ import {FormPanel,TextField} from '../projects/FormPanel'
 import {NativeAction,ReadFeedback} from './Feedback'
 import {formatDate,memoryResult,ownedSnapshots,useLatestResource,type FormCallbacks} from './state'
 import s from '../projects/workspace.module.css'
+import {useFormDraft} from '../ui/FormDraft'
 
 export function SessionList({sessions,tasks,onEdit}:{sessions:SessionIndex[];tasks:Task[];onEdit:(item:SessionIndex)=>void}){
  return <>{!sessions.length&&<p className={s.muted}>暂无符合条件的会话索引。</p>}{sessions.map(item=><article className={s.task} key={item.id} aria-label={'会话：'+item.title}>
@@ -37,7 +38,8 @@ export function SessionForm({projectId,tasks,item,onCancel,onSaved,onStateChange
  const missingSnapshot=!!data.task_id&&!!data.snapshot_id&&!snapshots.loading&&!snapshots.error&&!snapshots.data?.some(snapshot=>snapshot.id===data.snapshot_id)
  const disabled=invalidTask||missingSnapshot||(!!data.task_id&&(snapshots.loading||!!snapshots.error))
  const payload={project_id:projectId,id:item?.id??null,expected_revision:item?.revision??null,data}
- return <FormPanel heading="h2" title={item?'修改会话索引':'新增会话索引'} guardCancel={false} onCancel={onCancel} onSaved={onSaved} onStateChange={onStateChange} disabled={disabled} payload={payload} save={request_id=>window.projectHub.memory.saveSession({...payload,request_id})} readReceipt={request_id=>window.projectHub.receipts.read({operation:'memory.session-save',request_id,project_id:payload.project_id})} label="保存会话索引">
+ const draft=useFormDraft({scope:[projectId,'session',item?.id??'new'],values:data,reference:item??null,restore:setData})
+ return <FormPanel draft={draft} heading="h2" title={item?'修改会话索引':'新增会话索引'} guardCancel={false} onCancel={onCancel} onSaved={onSaved} onStateChange={onStateChange} disabled={disabled} payload={payload} save={request_id=>window.projectHub.memory.saveSession({...payload,request_id})} readReceipt={request_id=>window.projectHub.receipts.read({operation:'memory.session-save',request_id,project_id:payload.project_id})} label="保存会话索引">
   <TextField label="会话标题（必填）" value={data.title} onChange={title=>setData(previous=>({...previous,title}))} required maxLength={150}/>
   <TextField label="Agent 名称" value={data.agent} onChange={agent=>setData(previous=>({...previous,agent}))} maxLength={200}/>
   <TextField label="会话摘要" value={data.summary} onChange={summary=>setData(previous=>({...previous,summary}))} multiline maxLength={10000}/>

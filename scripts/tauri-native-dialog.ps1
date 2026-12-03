@@ -44,9 +44,15 @@ if(-not $dialog){
 $nodes=$dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
 $items=@();foreach($node in $nodes){$current=$node.Current;if(-not $current.IsOffscreen){$items+=@{name=$current.Name;id=$current.AutomationId;type=$current.ControlType.ProgrammaticName;enabled=$current.IsEnabled}}}
 if($Action -eq 'inspect'){@{title=$dialog.Current.Name;controls=$items} | ConvertTo-Json -Depth 5;exit 0}
+# 对话框标题可能先于可操作控件出现；每次重新取控件树，限定等待时间，避免把暂态 Pane 误判为按钮。
 function Invoke-Button([string[]]$Names,[string[]]$Ids=@()) {
-  foreach($node in $nodes){$x=$node.Current;if($x.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $x.IsEnabled -and (-not $x.IsOffscreen) -and (($Names -contains $x.Name) -or ($Ids -contains $x.AutomationId))){$pattern=$node.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern);$pattern.Invoke();return}}
-  throw "Expected dialog button not found: $($Names -join ',')"
+  $deadline=[DateTime]::UtcNow.AddSeconds(10)
+  while([DateTime]::UtcNow -lt $deadline) {
+    $nodes=$dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+    foreach($node in $nodes){$x=$node.Current;if($x.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $x.IsEnabled -and (-not $x.IsOffscreen) -and (($Names -contains $x.Name) -or ($Ids -contains $x.AutomationId))){$pattern=$null;if($node.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$pattern)){$pattern.Invoke();return}}}
+    Start-Sleep -Milliseconds 100
+  }
+  throw "Expected dialog button not found within 10 seconds: $($Names -join ',')"
 }
 if($Action -eq 'cancel'){Invoke-Button @('取消','取消(C)','Cancel') @('2')}
 elseif($Action -eq 'confirm'){Invoke-Button @('确定','确定(O)','OK') @('1')}
@@ -56,10 +62,15 @@ elseif($Action -eq 'choose'){
   $path=[IO.Path]::GetFullPath($Selection)
   if($path.StartsWith('\\?\')){$path=$path.Substring(4)}
   if(-not $path.StartsWith($allowed+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Native test selection must remain inside the isolated Tauri test directory'}
-  $field=$null
-  foreach($node in $nodes){$x=$node.Current;$filenamePane=$x.ControlType -eq [System.Windows.Automation.ControlType]::Pane -and $x.AutomationId -eq '1001' -and $x.Name -match '\.(json|md)$';if($x.IsEnabled -and (-not $x.IsOffscreen) -and (($x.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and ($x.AutomationId -eq '1152' -or $x.Name -like '文件名*' -or $x.Name -like '文件夹*' -or $x.Name -like 'File name*' -or $x.Name -like 'Folder*')) -or $filenamePane)){$field=$node;break}}
-  if(-not $field){throw "Native selection edit not found. Discovered: $($items|ConvertTo-Json -Depth 3 -Compress)"}
-  $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($path)
+  $fieldPattern=$null
+  $deadline=[DateTime]::UtcNow.AddSeconds(10)
+  while(-not $fieldPattern -and [DateTime]::UtcNow -lt $deadline) {
+    $nodes=$dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+    foreach($node in $nodes){$x=$node.Current;$filenamePane=$x.ControlType -eq [System.Windows.Automation.ControlType]::Pane -and $x.AutomationId -eq '1001' -and $x.Name -match '\.(json|md)$';if($x.IsEnabled -and (-not $x.IsOffscreen) -and (($x.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and ($x.AutomationId -eq '1152' -or $x.Name -like '文件名*' -or $x.Name -like '文件夹*' -or $x.Name -like 'File name*' -or $x.Name -like 'Folder*')) -or $filenamePane)){if($node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$fieldPattern)){break}}}
+    if(-not $fieldPattern){Start-Sleep -Milliseconds 100}
+  }
+  if(-not $fieldPattern){throw "Native selection edit not available within 10 seconds. Discovered: $($items|ConvertTo-Json -Depth 3 -Compress)"}
+  $fieldPattern.SetValue($path)
   Invoke-Button @('选择文件夹','选择文件夹(S)','Select Folder','保存','保存(S)','Save','打开','打开(O)','Open') @('1')
 }
 @{title=$TitlePrefix;action=$Action;passed=$true} | ConvertTo-Json -Compress

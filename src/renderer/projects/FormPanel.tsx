@@ -5,6 +5,8 @@ import type { IdResult } from '../../shared/projects'
 import s from './workspace.module.css'
 import {useUnsavedChanges} from '../ui/UnsavedChanges'
 import {usePageNavigationBlock} from '../ui/Shell'
+import {FormDraftNotice,type FormDraftControl} from '../ui/FormDraft'
+import type {DraftSubmission} from '../ui/formDraftStorage'
 
 type SavedResult=IdResult
 export type ConflictComparison={title:string;fields:{label:string;original:unknown;latest:unknown}[];apply?:()=>void}
@@ -44,7 +46,7 @@ export async function saveWithReceipt<T extends {id:string}>(save:()=>Promise<Re
   if(result.error.code==='STORAGE_ERROR')return probe(`保存响应未确认：${result.error.message}`)
   throw new ResultError(result.error.code,result.error.message)
 }
-export function FormPanel({ title, onCancel, onSaved, children, payload, save, readReceipt, onConflict, label = '保存', guardCancel = true, disabled = false, onStateChange, dirtyValues, onSuccess, heading:Heading='h1' }: {
+export function FormPanel({ title, onCancel, onSaved, children, payload, save, readReceipt, onConflict, label = '保存', guardCancel = true, disabled = false, onStateChange, dirtyValues, onSuccess, draft, heading:Heading='h1' }: {
   title: string; onCancel: () => void; onSaved: (id: string,requestId:string) => Promise<void>; children: ReactNode;
   payload: unknown; dirtyValues?:unknown; save: (requestId: string) => Promise<Result<SavedResult>>; readReceipt?:(requestId:string)=>Promise<Result<SavedResult>>; onConflict?:ConflictReader; label?: string; heading?:'h1'|'h2'; guardCancel?:boolean; disabled?:boolean; onStateChange?:(dirty:boolean,busy:boolean)=>void;
   /**
@@ -52,6 +54,7 @@ export function FormPanel({ title, onCancel, onSaved, children, payload, save, r
    * 区内表单用它在本区显示短反馈；整页编辑器用它交给外层统一提示。
    */
   onSuccess?:(id:string)=>void;
+  draft?:FormDraftControl;
 }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [savedPending, setSavedPending] = useState<{id:string;requestId:string}|null>(null)
@@ -61,12 +64,13 @@ export function FormPanel({ title, onCancel, onSaved, children, payload, save, r
   const editable=JSON.stringify(dirtyValues??payload,(key,value)=>key==='expected_revision'?undefined:value)
   const initial=useRef(editable)
   const dirty=editable!==initial.current
-  const hasUnsaved=dirty||Boolean(savedPending||outcomeUnknown||conflict)
+  const hasUnsaved=dirty||Boolean(savedPending||outcomeUnknown||conflict||draft?.recovery)
   const guard=useUnsavedChanges(hasUnsaved,busy)
   usePageNavigationBlock(hasUnsaved,busy)
   useEffect(()=>{onStateChange?.(hasUnsaved,busy)},[hasUnsaved,busy,onStateChange])
   const pending = useRef<{fingerprint:string;id:string;run:()=>Promise<Result<SavedResult>>;review?:ReviewRequest}|null>(null)
   const inFlight = useRef(false)
+  const recoveredRequest=useRef<DraftSubmission|undefined>(undefined)
 
   async function readComparison(review:ReviewRequest){
     setConflict(review)
@@ -87,6 +91,8 @@ export function FormPanel({ title, onCancel, onSaved, children, payload, save, r
   async function completeSaved(id:string,requestId:string) {
     // 回执已经确认保存，后续刷新失败只能重读，不能再进入写入重试。
     setOutcomeUnknown(null)
+    // 已确认写入就清理本地草稿；后续刷新失败不能让重启后的草稿再次登记同一结果。
+    draft?.clear()
     // 保存成功与后续刷新分开：先交给调用方展示短反馈，再执行可能失败的刷新。
     onSuccess?.(id)
     try {
@@ -106,10 +112,11 @@ export function FormPanel({ title, onCancel, onSaved, children, payload, save, r
   }
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (inFlight.current || disabled || savedPending || outcomeUnknown || conflict) return
+    if (inFlight.current || disabled || draft?.blocked || savedPending || outcomeUnknown || conflict) return
     const fingerprint = JSON.stringify(payload)
     if (pending.current?.fingerprint !== fingerprint) {
-      const id=crypto.randomUUID()
+      const id=recoveredRequest.current?.fingerprint===fingerprint?recoveredRequest.current.requestId:crypto.randomUUID()
+      recoveredRequest.current=undefined
       const review=onConflict&&{
         read:()=>onConflict(payload),
         draft:JSON.stringify({request_id:id,submission:payload,form_inputs:dirtyValues},null,2),
@@ -118,6 +125,7 @@ export function FormPanel({ title, onCancel, onSaved, children, payload, save, r
       pending.current={fingerprint,id,run:()=>save(id),review}
     }
     const current=pending.current
+    draft?.beginSubmission({requestId:current.id,fingerprint:current.fingerprint})
     inFlight.current = true; setBusy(true); setError('')
     try {
       const resolution=readReceipt
@@ -126,6 +134,7 @@ export function FormPanel({ title, onCancel, onSaved, children, payload, save, r
       if(resolution.kind==='saved')await completeSaved(resolution.value.id,current.id)
       else{setOutcomeUnknown({requestId:current.id});setError(resolution.message)}
     } catch (error) {
+      if(error instanceof ResultError&&error.code!=='STORAGE_ERROR')draft?.rejectSubmission()
       if(!await enterConflict(error,current.review)){
         setOutcomeUnknown(null)
         setError(error instanceof Error ? error.message : '操作失败，输入已保留。')
@@ -167,6 +176,7 @@ export function FormPanel({ title, onCancel, onSaved, children, payload, save, r
       if(resolution.kind==='saved')await completeSaved(resolution.value.id,current.id)
       else setError(resolution.message)
     }catch(error){
+      if(error instanceof ResultError&&error.code!=='STORAGE_ERROR')draft?.rejectSubmission()
       if(!await enterConflict(error,current.review)){
         setOutcomeUnknown(null);setError(error instanceof Error?error.message:'操作失败，输入已保留。')
       }
@@ -179,13 +189,27 @@ export function FormPanel({ title, onCancel, onSaved, children, payload, save, r
     try{await completeSaved(savedPending.id,savedPending.requestId)}
     finally{inFlight.current=false;setBusy(false)}
   }
-  const locked=busy||Boolean(savedPending||outcomeUnknown||conflict)
+  async function checkRecoveredSubmission(){
+    const attempt=draft?.recovery?.submission
+    if(!attempt||!readReceipt||inFlight.current)return
+    inFlight.current=true;setBusy(true);setError('')
+    try{
+      const result=await readReceipt(attempt.requestId)
+      if(result.ok){await completeSaved(result.value.id,attempt.requestId);return}
+      if(result.error.code==='NOT_FOUND'){
+        recoveredRequest.current=draft?.resolveMissing()
+        setError('未查到上次请求的保存回执。可恢复输入，复核后再手动保存。')
+      }else setError(`上次保存结果仍未确认：${result.error.message}。草稿继续保留。`)
+    }catch{setError('上次保存回执查询失败，草稿继续保留，不会自动重试写入。')}
+    finally{inFlight.current=false;setBusy(false)}
+  }
+  const locked=busy||Boolean(savedPending||outcomeUnknown||conflict||draft?.blocked)
   // 保存结果未确认时，取消也必须经过确认，不能绕过回执查询或已保存重读。
   function cancel(){
    if(guardCancel||savedPending||outcomeUnknown||conflict)guard.request(onCancel)
    else onCancel()
   }
-  return <section className={s.editor} aria-label={title}><Heading>{title}</Heading>{guard.prompt}<form onSubmit={e => void submit(e)}><fieldset disabled={locked}>{children}</fieldset>
+  return <section className={s.editor} aria-label={title}><Heading>{title}</Heading>{guard.prompt}{draft&&<FormDraftNotice draft={draft} checking={busy} onCheck={readReceipt?()=>void checkRecoveredSubmission():undefined}/>}<form onSubmit={e => void submit(e)}><fieldset disabled={locked}>{children}</fieldset>
     {error && <p role="alert" className={s.error}>{error}</p>}
     {conflict&&<section aria-label="保存冲突重核" className={s.warning}>
       <h3>{conflict.comparison?.title??'核对最新对象'}</h3>

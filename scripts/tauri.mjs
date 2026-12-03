@@ -1,8 +1,8 @@
 import { spawn, execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
-import { existsSync } from 'node:fs'
-import { copyFile, mkdir, access, readFile, writeFile } from 'node:fs/promises'
+import { constants, existsSync } from 'node:fs'
+import { copyFile, mkdir, access, readFile } from 'node:fs/promises'
 import { dirname, resolve, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -13,8 +13,8 @@ const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'
 const candidateDir = join(root, `release/tauri-v${version}-candidate`)
 const executable = join(candidateDir, 'ProjectHubTauri.exe')
 const candidateCli = join(candidateDir, 'projecthub-cli.exe')
+const candidateMcp = join(candidateDir, 'projecthub-mcp.exe')
 const liveDir = join(root, `release/tauri-v${version}`)
-const liveExecutable = join(liveDir, 'ProjectHubTauri.exe')
 const liveCli = join(liveDir, 'projecthub-cli.exe')
 
 async function run(command, args, cwd = root) {
@@ -25,8 +25,11 @@ async function run(command, args, cwd = root) {
   })
 }
 
-/** 检查是否已有正在占用当前目录 live 库的 ProjectHubTauri 进程，避免运行中替换文件。 */
-async function ensureLiveNotRunning() {
+/**
+ * 检查当前目录下是否仍有 ProjectHub 桌面、CLI 或 MCP 进程（旧版本不认新锁）。
+ * 命令行或程序路径包含项目根即视为冲突；ignorePid 用于排除本次发布守卫自身。
+ */
+async function ensureProjectHubNotRunning(ignorePid = null) {
   if (process.platform !== 'win32') return
   const { stdout } = await execFileAsync(
     'powershell.exe',
@@ -34,95 +37,75 @@ async function ensureLiveNotRunning() {
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      "Get-CimInstance Win32_Process -Filter \"Name='ProjectHubTauri.exe'\" | Select-Object ProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress",
+      "Get-CimInstance Win32_Process -Filter \"Name='ProjectHubTauri.exe' OR Name='projecthub-cli.exe' OR Name='projecthub-mcp.exe'\" | Select-Object ProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress",
     ],
-    { windowsHide: true, timeout: 10000 },
+    { windowsHide: true, timeout: 15000 },
   )
   const raw = stdout.trim()
   if (!raw) return
-  const list = Array.isArray(JSON.parse(raw)) ? JSON.parse(raw) : [JSON.parse(raw)]
-  const rootLower = root.toLowerCase()
-  const conflicts = list.filter(item => {
-    const cmd = String(item?.CommandLine ?? '').toLowerCase()
-    return cmd.includes('--profile live') && cmd.includes(rootLower)
-  })
+  const parsed = JSON.parse(raw)
+  const list = Array.isArray(parsed) ? parsed : [parsed]
+  const normalize = value => String(value ?? '').replaceAll('/', '\\').toLowerCase()
+  const rootKey = normalize(root)
+  const conflicts = list.filter(item => item?.ProcessId !== ignorePid
+    && (normalize(item?.CommandLine).includes(rootKey) || normalize(item?.ExecutablePath).startsWith(rootKey)))
   if (conflicts.length > 0) {
-    throw new Error(`检测到当前目录的正式版正在运行（PID: ${conflicts.map(c => c.ProcessId).join(', ')}），请先正常退出后再升级正式版。`)
+    throw new Error(`检测到当前目录的 ProjectHub 程序正在运行（PID: ${conflicts.map(c => c.ProcessId).join(', ')}），请先退出桌面端、CLI 和 MCP 后再发布。`)
   }
 }
 
-/** 升级正式版前自动备份现有 live 库（含 WAL/SHM/journal）并留存旧版 EXE 副本。 */
-async function promoteCandidateToLive() {
+/** 计算文件 SHA-256，供发布守卫在持锁期间复核。 */
+async function sha256File(file) {
+  return createHash('sha256').update(await readFile(file)).digest('hex')
+}
+
+/**
+ * 发布候选为正式版：候选 CLI 作为守卫持有数据库独占锁并完成一致性快照，
+ * 锁内复核暂存程序与旧启动器，再不覆盖地提交版本目录并原子替换启动器。
+ * 任一步失败都保留现场（暂存目录、快照、旧入口），不自动重试或回滚数据。
+ */
+async function releaseCandidateToLive() {
+  if (process.platform !== 'win32') throw new Error('正式发布仅支持 Windows。')
   await access(executable)
-  await ensureLiveNotRunning()
-  const stamp = new Date().toISOString().replaceAll(':', '').replace(/\.\d+Z$/, 'Z').replace('T', '-')
-  const backupRoot = join(root, `data/backups/release-v${version}-${stamp}`)
-  const liveDbDir = join(root, 'data/tauri/live')
-  const liveDb = join(liveDbDir, 'project-hub.sqlite')
-  let backedUpDb = false
-  if (existsSync(liveDb)) {
-    const cliForBackup = existsSync(candidateCli) ? candidateCli : liveCli
-    if (!existsSync(cliForBackup)) {
-      throw new Error('缺少可用于一致性备份的 projecthub-cli.exe，请先执行 npm run build。')
-    }
-    await mkdir(backupRoot, { recursive: true })
-    const backupFile = join(backupRoot, 'project-hub.sqlite')
-    const { stdout } = await execFileAsync(
-      cliForBackup,
-      [
-        '--projecthub-root',
-        root,
-        '--profile',
-        'live',
-        'system:snapshot',
-        JSON.stringify({ target: backupFile }),
-      ],
-      { windowsHide: true, timeout: 60000 },
-    )
-    const parsed = JSON.parse(stdout.trim())
-    if (!parsed?.ok) {
-      throw new Error(`升级前一致性备份失败：${parsed?.error?.message ?? stdout}`)
-    }
-    backedUpDb = true
+  await access(candidateCli)
+  const launcher = join(root, '启动 ProjectHub.cmd')
+  await access(launcher)
+  if (existsSync(liveDir)) throw new Error(`正式版本目录已存在，拒绝覆盖：${liveDir}`)
+  const { assertCliSafety } = await import('./lib/cli-safety.mjs')
+  await assertCliSafety(candidateCli)
+  await ensureProjectHubNotRunning()
+  const executableSha256 = await sha256File(executable)
+  const cliSha256 = await sha256File(candidateCli)
+  const launcherSha256 = await sha256File(launcher)
+  const operation = randomUUID()
+  const stage = join(root, 'release', `.stage-${operation}`)
+  await mkdir(stage)
+  await copyFile(executable, join(stage, 'ProjectHubTauri.exe'), constants.COPYFILE_EXCL)
+  await copyFile(candidateCli, join(stage, 'projecthub-cli.exe'), constants.COPYFILE_EXCL)
+  const { startReleaseGuard } = await import('./lib/release-guard.mjs')
+  let guard
+  try {
+    guard = await startReleaseGuard(candidateCli, root, operation)
+  } catch (error) {
+    throw new Error(`发布守卫未就绪，正式入口未切换；暂存目录保留在 ${stage}：${error.message}`)
   }
-  let archivedExe = null
-  if (existsSync(liveExecutable)) {
-    const prevDir = join(root, `release/rollback/tauri-v${version}-${stamp}`)
-    await mkdir(prevDir, { recursive: true })
-    archivedExe = join(prevDir, 'ProjectHubTauri.exe')
-    await copyFile(liveExecutable, archivedExe)
+  // 快照已在锁内完成；旧版本程序不认新锁，所以持锁后再确认一次没有其他进程。
+  try {
+    await ensureProjectHubNotRunning(guard.pid)
+  } catch (error) {
+    await guard.abort().catch(abortError => { error.message += `；守卫取消也失败：${abortError.message}` })
+    throw new Error(`${error.message}；正式入口未切换，快照保留在 ${guard.ready.snapshot}`)
   }
-  await mkdir(liveDir, { recursive: true })
-  await copyFile(executable, liveExecutable)
-  if (existsSync(candidateCli)) {
-    await copyFile(candidateCli, liveCli)
-  }
-  const sha256 = createHash('sha256').update(await readFile(liveExecutable)).digest('hex')
-  const launcherText = [
-    '@echo off',
-    'setlocal',
-    `set "PROJECTHUB_EXE=%~dp0release\\tauri-v${version}\\ProjectHubTauri.exe"`,
-    'if not exist "%PROJECTHUB_EXE%" (',
-    '  echo ERROR: The official Tauri package is missing.',
-    '  echo Expected: "%PROJECTHUB_EXE%"',
-    '  echo Run "npm run build" and "npm run release:live" first, or extract the portable release archive.',
-    '  echo No historical or development version will be launched.',
-    '  exit /b 1',
-    ')',
-    'start "" "%PROJECTHUB_EXE%" --projecthub-root "%~dp0." --profile live',
-    'if errorlevel 1 exit /b 1',
-    'exit /b 0',
-    '',
-  ].join('\r\n')
-  await writeFile(join(root, '启动 ProjectHub.cmd'), launcherText, 'utf8')
+  const committed = await guard.commit({ releaseVersion: version, executableSha256, cliSha256, launcherSha256 })
   console.log(JSON.stringify({
     promoted: true,
     version,
-    liveExecutable,
-    liveCli: existsSync(liveCli) ? liveCli : null,
-    sha256,
-    databaseBackup: backedUpDb ? backupRoot : null,
-    previousExecutableBackup: archivedExe,
+    liveDirectory: committed.directory,
+    sha256: executableSha256,
+    cliSha256,
+    schemaVersionAtSnapshot: guard.ready.schema_version,
+    databaseSnapshot: guard.ready.snapshot,
+    previousLauncherBackup: join(dirname(guard.ready.snapshot), '启动 ProjectHub.cmd.backup'),
   }, null, 2))
 }
 
@@ -131,10 +114,11 @@ try {
     await run(process.execPath, ['node_modules/typescript/bin/tsc', '--noEmit'])
     const { build } = await import('vite')
     await build({ configFile: join(root, 'vite.config.ts') })
-    await run('cargo', ['build', '--locked', '--release', '--features', 'custom-protocol', '--bin', 'ProjectHubTauri', '--bin', 'projecthub-cli'], join(root, 'src-tauri'))
+    await run('cargo', ['build', '--locked', '--release', '--features', 'custom-protocol', '--bin', 'ProjectHubTauri', '--bin', 'projecthub-cli', '--bin', 'projecthub-mcp'], join(root, 'src-tauri'))
     await mkdir(candidateDir, { recursive: true })
     await copyFile(join(root, 'artifacts/tmp/tauri/target/release/ProjectHubTauri.exe'), executable)
     await copyFile(join(root, 'artifacts/tmp/tauri/target/release/projecthub-cli.exe'), candidateCli)
+    await copyFile(join(root, 'artifacts/tmp/tauri/target/release/projecthub-mcp.exe'), candidateMcp)
     console.log(`Candidate only (official launcher unchanged): ${executable}`)
   } else if (mode === 'dev') {
     const { createServer } = await import('vite')
@@ -149,15 +133,24 @@ try {
     await access(executable)
     await run(executable, ['--projecthub-root', root, '--profile', 'candidate'])
   } else if (mode === 'release-live') {
-    await promoteCandidateToLive()
+    await releaseCandidateToLive()
+  } else if (mode === 'mcp') {
+    await access(candidateMcp)
+    const rest = process.argv.slice(3)
+    const hasRoot = rest.some(arg => arg === '--projecthub-root' || arg.startsWith('--projecthub-root='))
+    const finalArgs = hasRoot ? rest : ['--projecthub-root', root, ...rest]
+    await run(candidateMcp, finalArgs, root)
   } else if (mode === 'cli') {
     const cliBin = existsSync(liveCli) ? liveCli : existsSync(candidateCli) ? candidateCli : join(root, 'artifacts/tmp/tauri/target/release/projecthub-cli.exe')
     await access(cliBin)
+    // 旧候选 CLI 仍可能自动迁移 live 库；先确认实际二进制已实现保护，再允许执行命令。
+    const {assertCliSafety} = await import('./lib/cli-safety.mjs')
+    await assertCliSafety(cliBin)
     const rest = process.argv.slice(3)
     const hasRoot = rest.some(arg => arg === '--projecthub-root' || arg.startsWith('--projecthub-root='))
     const finalArgs = hasRoot ? rest : ['--projecthub-root', root, ...rest]
     await run(cliBin, finalArgs, root)
   } else {
-    throw new Error('Usage: node scripts/tauri.mjs <build|dev|candidate|release-live|portable|cli>')
+    throw new Error('Usage: node scripts/tauri.mjs <build|dev|candidate|release-live|portable|cli|mcp>')
   }
 } catch (error) { console.error(error.message); process.exitCode = 1 }

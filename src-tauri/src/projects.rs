@@ -359,15 +359,29 @@ fn directory(raw: &str) -> AppResult<String> {
     }
     Ok(format!("{root}{}", parts.join("\\")))
 }
-fn unique_directory(conn: &Connection, directory: &str, exclude: &str) -> AppResult<()> {
-    if c::one(
-        conn,
-        "SELECT id FROM projects WHERE directory=?1 COLLATE NOCASE AND id!=?2",
-        [directory, exclude],
-    )?
-    .is_some()
-    {
-        return Err(business("该目录已关联其他项目，请打开原项目。"));
+/// 为输入或历史目录生成词法键和可选真实路径键，不改写保存值；离线或无法解析时仍保留词法去重。
+fn directory_identity(raw: &str) -> (String, Option<String>) {
+    let normalized = directory(raw).unwrap_or_else(|_| raw.replace('/', "\\"));
+    let resolved = crate::paths::resolve_ancestor(std::path::Path::new(&normalized))
+        .ok()
+        .map(|path| path.to_string_lossy().to_ascii_lowercase());
+    (normalized.to_ascii_lowercase(), resolved)
+}
+
+/// 在当前事务内检查除 exclude 外的全部已绑定目录；命中词法或真实路径别名时返回业务冲突，读取失败则返回存储错误。
+fn unique_directory(conn: &Connection, path: &str, exclude: &str) -> AppResult<()> {
+    let candidate = directory_identity(path);
+    let mut statement = conn.prepare(
+        "SELECT directory FROM projects WHERE directory IS NOT NULL AND id!=?1",
+    )?;
+    let directories = statement.query_map([exclude], |row| row.get::<_, String>(0))?;
+    for stored in directories {
+        let existing = directory_identity(&stored?);
+        if candidate.0 == existing.0
+            || candidate.1.as_ref().is_some_and(|key| Some(key) == existing.1.as_ref())
+        {
+            return Err(business("该目录已关联其他项目，请打开原项目。"));
+        }
     }
     Ok(())
 }

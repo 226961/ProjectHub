@@ -5,6 +5,7 @@ import {FormPanel,TextField,unwrap} from './FormPanel'
 import {RecordExports} from './TransferPanel'
 import {usePageNavigationBlock} from '../ui/Shell'
 import s from './workspace.module.css'
+import {useFormDraft} from '../ui/FormDraft'
 
 const notes={scope_notes:'交付范围及延期原因',delivery_version:'实际版本',delivery_commit:'实际提交',delivery_form:'交付形态或渠道',references:'交付物引用',unverified:'未验收或未验证事项',follow_up:'遗留及后续安排'} as const
 const initial={scope_notes:'',delivery_version:'',delivery_commit:'',delivery_form:'',references:'',unverified:'',follow_up:''}
@@ -74,7 +75,11 @@ function DraftForm({project,draft,setDraft,onCancel,committed}:{project:string;d
     setBusy(true);setError('')
     try{apply(await latest())}catch(e){setError(String(e))}finally{setBusy(false)}
   }
-  return <FormPanel title={draft.phase_id?'阶段完成记录':'项目结项摘要'} heading="h2" payload={payload} dirtyValues={{text,excluded,complete,confirmed}} onCancel={onCancel} onSaved={async id=>committed(id)}
+  // 只恢复填写内容和移出范围的任务；结项勾选、预览和核对确认都要重新操作。
+  const localDraft=useFormDraft({scope:[project,'closeout',draft.phase_id??'project'],values:{text,excluded},reference:{source_revision:draft.source_revision},restore:input=>{
+    setText(input.text);setExcluded(input.excluded.filter(id=>draft.tasks.some(task=>task.id===id)));setComplete(false);setConfirmed(false);setPreview(null)
+  }})
+  return <FormPanel draft={localDraft} title={draft.phase_id?'阶段完成记录':'项目结项摘要'} heading="h2" payload={payload} dirtyValues={{text,excluded,complete,confirmed}} onCancel={onCancel} onSaved={async id=>committed(id)}
     disabled={busy||!currentPreview||!confirmed} label="保存时点摘要" save={request_id=>window.projectHub.closeout.save({...payload,request_id})} onStateChange={(_,busy)=>setFormBusy(busy)}
     onConflict={async()=>{const next=await latest();return {title:'重核结项依据',fields:[{label:'来源修订',original:draft.source_revision,latest:next.source_revision},{label:'未验收任务',original:draft.tasks.filter(t=>!t.accepted).map(t=>t.title),latest:next.tasks.filter(t=>!t.accepted).map(t=>t.title)}],apply:()=>apply(next)}}}>
     <p className={s.muted}>来源修订 {draft.source_revision}{draft.previous_id?` · 接续 ${draft.previous_id.slice(0,8)}`:''}</p>

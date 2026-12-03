@@ -8,6 +8,7 @@ import {ReadFeedback} from './Feedback'
 import {SessionForm,SessionList} from './Sessions'
 import {formatDate,idleForm,memoryResult,useLatestResource,type FormCallbacks} from './state'
 import s from '../projects/workspace.module.css'
+import {useFormDraft} from '../ui/FormDraft'
 
 const fields=[['constraints','约束'],['key_directories','关键目录'],['run_entry','运行入口'],['data_location','数据位置'],['next_step','下一步']] as const
 const emptyMemory={constraints:'',key_directories:'',run_entry:'',data_location:'',next_step:''}
@@ -29,7 +30,8 @@ export function MemoryRevisionHistory({revisions}:{revisions:MemoryRevision[]}){
 export function MemoryForm({projectId,item,onCancel,onSaved,onStateChange}:{projectId:string;item:ProjectMemory|null}&FormCallbacks){
  const [data,setData]=useState(()=>({...emptyMemory,...Object.fromEntries(fields.map(([field])=>[field,item?.[field]??'']))}))
  const payload={project_id:projectId,expected_revision:item?.revision??null,data}
- return <FormPanel heading="h2" title="编辑项目记忆" guardCancel={false} onCancel={onCancel} onSaved={onSaved} onStateChange={onStateChange} payload={payload} save={async request_id=>({ok:true,value:memoryResult(await window.projectHub.memory.save({...payload,request_id}))})} label="保存项目记忆">
+ const draft=useFormDraft({scope:[projectId,'memory'],values:data,reference:item??null,restore:setData})
+ return <FormPanel draft={draft} heading="h2" title="编辑项目记忆" guardCancel={false} onCancel={onCancel} onSaved={onSaved} onStateChange={onStateChange} payload={payload} save={async request_id=>({ok:true,value:memoryResult(await window.projectHub.memory.save({...payload,request_id}))})} label="保存项目记忆">
   <p className={s.muted}>保存会保留修订历史。发生冲突时输入会保留，请先刷新后再编辑。</p>
   {fields.map(([field,label])=><TextField key={field} label={label} value={data[field]} onChange={value=>setData(previous=>({...previous,[field]:value}))} multiline maxLength={10000}/>)}
  </FormPanel>
@@ -43,7 +45,8 @@ export function IssueList({issues,onEdit}:{issues:MemoryIssue[];onEdit:(item?:Me
 export function IssueForm({projectId,item,onCancel,onSaved,onStateChange}:{projectId:string;item?:MemoryIssue}&FormCallbacks){
  const [data,setData]=useState({title:item?.title??'',details:item?.details??'',resolved:!!item?.resolved})
  const payload={project_id:projectId,id:item?.id??null,expected_revision:item?.revision??null,data}
- return <FormPanel heading="h2" title={item?'编辑问题':'新增问题'} guardCancel={false} onCancel={onCancel} onSaved={onSaved} onStateChange={onStateChange} payload={payload} save={request_id=>window.projectHub.memory.saveIssue({...payload,request_id})} readReceipt={request_id=>window.projectHub.receipts.read({operation:'memory.issue-save',request_id,project_id:payload.project_id})} label="保存问题">
+ const draft=useFormDraft({scope:[projectId,'issue',item?.id??'new'],values:data,reference:item??null,restore:setData})
+ return <FormPanel draft={draft} heading="h2" title={item?'编辑问题':'新增问题'} guardCancel={false} onCancel={onCancel} onSaved={onSaved} onStateChange={onStateChange} payload={payload} save={request_id=>window.projectHub.memory.saveIssue({...payload,request_id})} readReceipt={request_id=>window.projectHub.receipts.read({operation:'memory.issue-save',request_id,project_id:payload.project_id})} label="保存问题">
   <TextField label="问题标题（必填）" value={data.title} onChange={title=>setData(previous=>({...previous,title}))} required maxLength={150}/>
   <TextField label="问题详情" value={data.details} onChange={details=>setData(previous=>({...previous,details}))} multiline maxLength={10000}/>
   <label className={s.check}><input type="checkbox" checked={data.resolved} onChange={event=>{const resolved=event.target.checked;setData(previous=>({...previous,resolved}))}}/> 已解决（手动确认）</label>

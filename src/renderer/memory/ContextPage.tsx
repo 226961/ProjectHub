@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
-import type {ContextDraft,ContextSnapshot,SessionIndex} from '../../shared/memory'
+import {emptyRetrievedContextItem,type ContextDraft,type ContextSnapshot,type RetrievedContextItem,type SessionIndex} from '../../shared/memory'
 import {FormPanel} from '../projects/FormPanel'
+import {useFormDraft} from '../ui/FormDraft'
 import {RecordExports} from '../projects/TransferPanel'
 import {useUnsavedChanges} from '../ui/UnsavedChanges'
 import {usePageNavigationBlock} from '../ui/Shell'
@@ -8,6 +9,7 @@ import {NativeAction,ReadFeedback} from './Feedback'
 import {formatDate,idleForm,memoryResult,useLatestResource,type FormCallbacks} from './state'
 import s from '../projects/workspace.module.css'
 import styles from './ContextPage.module.css'
+import {ContextRetrieval} from './ContextRetrieval'
 
 export interface ContextOverview {
  phaseName?:string|null
@@ -23,10 +25,11 @@ export function ContextContent({content,heading='后端原文草稿'}:{content:C
  </>
 }
 
-export function ContextConfirmation({projectId,draft,onCancel,onSaved,onStateChange}:{projectId:string;draft:ContextDraft}&FormCallbacks){
+export function ContextConfirmation({projectId,draft,retrieved=[],onRetrieved,onCancel,onSaved,onStateChange}:{projectId:string;draft:ContextDraft;retrieved?:RetrievedContextItem[];onRetrieved?:(items:RetrievedContextItem[])=>void}&FormCallbacks){
  const [confirmed,setConfirmed]=useState(false)
+ const localDraft=useFormDraft({scope:[projectId,'context-confirmation'],legacyRevisionScope:true,values:{retrieved},template:{retrieved:[emptyRetrievedContextItem()]},reference:{generated_at:draft.generated_at,source_revision:draft.source_revision},restore:input=>{setConfirmed(false);onRetrieved?.(input.retrieved)}})
  const payload={project_id:projectId,expected_revision:draft.source_revision,draft}
- return <FormPanel heading="h2" title="确认并保存上下文快照" guardCancel={false} onCancel={onCancel} onSaved={onSaved} onStateChange={onStateChange} disabled={!confirmed} dirtyValues={{confirmed}} payload={payload} save={async request_id=>({ok:true,value:memoryResult(await window.projectHub.context.save({...payload,request_id}))})} label="确认并保存上下文快照">
+ return <FormPanel draft={localDraft} heading="h2" title="确认并保存上下文快照" guardCancel={false} onCancel={onCancel} onSaved={onSaved} onStateChange={onStateChange} disabled={!confirmed} dirtyValues={{confirmed,retrieved}} payload={payload} save={request_id=>window.projectHub.context.save({...payload,request_id})} readReceipt={request_id=>window.projectHub.receipts.read({operation:'context.save',request_id,project_id:projectId})} label="确认并保存上下文快照">
   <label className={s.check}><input type="checkbox" required checked={confirmed} onChange={event=>setConfirmed(event.target.checked)}/> 我已核对正文、事实与建议、生成时间及来源，同意保存此快照。</label>
   <p className={s.muted}>保存后可原样查看、复制和导出；若资料已变化，请重新生成并核对。</p>
  </FormPanel>
@@ -66,7 +69,7 @@ export function ContextResume({projectId,overview,sessions,sessionLoading,sessio
 }
 
 export function ContextPage({projectId,onUpdated,overview,refreshToken}:{projectId:string;onUpdated?:()=>Promise<void>;overview?:ContextOverview;refreshToken?:string|number}){
- const [form,setForm]=useState(idleForm),[selectedId,setSelectedId]=useState<string|null>(null),[savedId,setSavedId]=useState<string|null>(null),[dismissed,setDismissed]=useState(false),[message,setMessage]=useState('')
+ const [form,setForm]=useState(idleForm),[selectedId,setSelectedId]=useState<string|null>(null),[savedId,setSavedId]=useState<string|null>(null),[dismissed,setDismissed]=useState(false),[message,setMessage]=useState(''),[retrieved,setRetrieved]=useState<RetrievedContextItem[]>([])
  const draftRead=useCallback(()=>window.projectHub.context.draft({project_id:projectId}),[projectId])
  const listRead=useCallback(()=>window.projectHub.context.list({project_id:projectId}),[projectId])
  const sessionRead=useCallback(()=>window.projectHub.memory.sessions({project_id:projectId,keyword:''}),[projectId])
@@ -79,6 +82,12 @@ export function ContextPage({projectId,onUpdated,overview,refreshToken}:{project
  const draft=useLatestResource(draftRead),history=useLatestResource(listRead),sessions=useLatestResource(sessionRead),original=useLatestResource(snapshotRead)
  const leave=useUnsavedChanges(form.dirty,form.busy)
  usePageNavigationBlock(form.dirty,form.busy)
+ const contextDraft=useMemo(()=>{
+  if(!draft.data||!retrieved.length)return draft.data
+  const section=`\n\n## 检索关联历史\n${retrieved.map(item=>`- ${item.title}（${item.source_type}:${item.source_id}）\n${item.content}`).join('\n\n')}\n`
+  if(draft.data.body.length+section.length>150000)return draft.data
+  return {...draft.data,body:draft.data.body+section,source_refs:Array.from(new Set([...draft.data.source_refs,...retrieved.map(item=>`${item.source_type}:${item.source_id}`)]))}
+ },[draft.data,retrieved])
  const formState=useCallback((dirty:boolean,busy:boolean)=>setForm({dirty,busy}),[])
  // 同页上方记忆/问题/会话保存后 refreshToken 变化：在用户尚未勾选确认且空闲时自动同步停点与恢复草稿。
  const lastToken=useRef(refreshToken)
@@ -90,22 +99,24 @@ export function ContextPage({projectId,onUpdated,overview,refreshToken}:{project
   sessions.reload()
   draft.reload()
  },[refreshToken,form.dirty,form.busy])
- function regenerate(){leave.request(()=>{setForm(idleForm);setSavedId(null);setDismissed(false);setMessage('');draft.reload()})}
- function cancel(){leave.request(()=>{setForm(idleForm);setDismissed(true)})}
+ function regenerate(){leave.request(()=>{setForm(idleForm);setSavedId(null);setDismissed(false);setMessage('');setRetrieved([]);draft.reload()})}
+ function cancel(){leave.request(()=>{setForm(idleForm);setDismissed(true);setRetrieved([])})}
  async function saved(id:string){
   await onUpdated?.()
-  setSavedId(id);setSelectedId(id);setForm(idleForm);setMessage('上下文快照已保存，正文与来源保持不变。');history.reload()
+  setSavedId(id);setSelectedId(id);setForm(idleForm);setRetrieved([]);setMessage('上下文快照已保存，正文与来源保持不变。');history.reload()
  }
  return <>
   {leave.prompt}
   <section className={s.section} aria-label="上下文恢复"><div className={s.titleRow}><div><h2>上下文恢复</h2><p className={s.muted}>核对恢复正文中的事实、规则建议和未确认信息，再保存本次上下文。</p></div><button type="button" className={s.secondary} disabled={draft.loading||form.busy} onClick={regenerate}>重新生成恢复草稿</button></div>
    <div className={styles.layout}>
     <ContextResume projectId={projectId} overview={overview} sessions={sessions.data} sessionLoading={sessions.loading} sessionError={sessions.error} onRetry={sessions.reload}/>
-    <section className={styles.panel} aria-label="后端原文草稿"><div className={styles.panelHeader}><div><h2>后端原文草稿</h2><p>以下内容完整来自后端生成结果；来源仅展开核对，不在前端裁剪或改写。</p></div></div><ReadFeedback loading={draft.loading} error={draft.error} label="生成恢复草稿" onRetry={regenerate}/>{!draft.loading&&!draft.error&&draft.data&&<ContextContent content={draft.data}/>}</section>
+    <section className={styles.panel} aria-label="后端原文草稿"><div className={styles.panelHeader}><div><h2>后端原文草稿</h2><p>以下内容完整来自后端生成结果；来源仅展开核对，不在前端裁剪或改写。</p></div></div><ReadFeedback loading={draft.loading} error={draft.error} label="生成恢复草稿" onRetry={regenerate}/>{!draft.loading&&!draft.error&&contextDraft&&<ContextContent content={contextDraft}/>}</section>
    </div>
+   <ContextRetrieval projectId={projectId} onInsert={item=>setRetrieved(previous=>previous.some(entry=>entry.source_type===item.source_type&&entry.source_id===item.source_id)?previous:[...previous,item])}/>
+   {retrieved.length>0&&<p className={s.muted}>已将 {retrieved.length} 条历史片段追加到草稿，可在下方核对后保存。</p>}
   </section>
   <ContextSaveFeedback message={message}/>
-  {!draft.loading&&!draft.error&&draft.data&&!savedId&&!dismissed&&<ContextConfirmation key={`${projectId}:${draft.attempt}`} projectId={projectId} draft={draft.data} onCancel={cancel} onSaved={saved} onStateChange={formState}/>}
+  {!draft.loading&&!draft.error&&contextDraft&&!savedId&&!dismissed&&<ContextConfirmation key={`${projectId}:${draft.attempt}`} projectId={projectId} draft={contextDraft} retrieved={retrieved} onRetrieved={setRetrieved} onCancel={cancel} onSaved={saved} onStateChange={formState}/>}
   {dismissed&&<p className={s.muted}>已取消确认，可重新生成恢复草稿。</p>}
   <details className={s.section} aria-label="历史快照">
    <summary>历史快照{history.data?` · ${history.data.filter(snapshot=>snapshot.project_id===projectId).length}`:''}（展开查看与核对原文）</summary>

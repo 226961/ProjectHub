@@ -8,6 +8,7 @@ import {m1Scenario} from './smoke-m1.mjs'
 import {m2Scenario} from './smoke-m2.mjs'
 import {m3Scenario} from './smoke-m3.mjs'
 import {m4Scenario} from './smoke-m4.mjs'
+import {aiEvidenceScenario,startEvidenceStub} from './smoke-ai-evidence.mjs'
 import {expectedSmokeSchemaVersion, fillLabelInPage, resolveEdgeDriver, resolveTauriDriver} from './lib/tauri-acceptance.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID, createHash } from 'node:crypto'
@@ -21,7 +22,7 @@ import { fileURLToPath } from 'node:url'
 import { performance } from 'node:perf_hooks'
 
 // 只接受公开场景，旧私有场景或拼错的参数应在启动桌面和创建测试库前失败。
-const supportedOptions = new Set(['--native', '--u1', '--b2', '--b3', '--b4', '--v03', '--batch-c', '--batch-d', '--m1', '--m2', '--m3', '--m4', '--full'])
+const supportedOptions = new Set(['--native', '--u1', '--b2', '--b3', '--b4', '--v03', '--batch-c', '--batch-d', '--m1', '--m2', '--m3', '--m4', '--ai-evidence', '--full'])
 for (const option of process.argv.slice(2)) {
   if (!supportedOptions.has(option)) throw new Error(`Unknown smoke option: ${option}`)
 }
@@ -37,7 +38,8 @@ const m1 = process.argv.includes('--m1')
 const m2 = process.argv.includes('--m2')
 const m3 = process.argv.includes('--m3')
 const m4 = process.argv.includes('--m4')
-if ([b2, b3, b4, v03, batchC, batchD, m1, m2, m3, m4].filter(Boolean).length > 1) throw new Error('Choose only one smoke scenario')
+const aiEvidence = process.argv.includes('--ai-evidence')
+if ([b2, b3, b4, v03, batchC, batchD, m1, m2, m3, m4, aiEvidence].filter(Boolean).length > 1) throw new Error('Choose only one smoke scenario')
 if ((batchC || batchD || m1 || m2 || m3 || m4) && !process.env.PROJECT_HUB_TAURI_EXE) throw new Error('Batch C/D and M1/M2/M3/M4 scenarios require an explicit test executable')
 const full = native || ui || process.argv.includes('--full')
 let business
@@ -57,7 +59,7 @@ const parent = join(root, 'artifacts/tmp/tauri/desktop')
 await mkdir(parent, { recursive: true })
 const directory = await mkdtemp(join(parent, '中文冒烟-'))
 const data = join(directory, 'data')
-const report = { passed: false, scenario: m4 ? 'm4' : m3 ? 'm3' : m2 ? 'm2' : m1 ? 'm1' : batchD ? 'batch-d' : batchC ? 'batch-c' : v03 ? 'v03' : b4 ? 'b4' : b3 ? 'b3' : b2 ? 'b2' : native ? 'native' : ui ? 'u1' : 'base', executable, executableSha256: createHash('sha256').update(await readFile(executable)).digest('hex'), repositoryVersion: version, expectedVersion, versionSource: expectedVersion ? 'selected candidate path or explicit expectation' : 'runtime (custom executable)', directory, testDataDirectory: data, checks: [], launchesMs: [], status: null }
+const report = { passed: false, scenario: aiEvidence ? 'ai-evidence' : m4 ? 'm4' : m3 ? 'm3' : m2 ? 'm2' : m1 ? 'm1' : batchD ? 'batch-d' : batchC ? 'batch-c' : v03 ? 'v03' : b4 ? 'b4' : b3 ? 'b3' : b2 ? 'b2' : native ? 'native' : ui ? 'u1' : 'base', executable, executableSha256: createHash('sha256').update(await readFile(executable)).digest('hex'), repositoryVersion: version, expectedVersion, versionSource: expectedVersion ? 'selected candidate path or explicit expectation' : 'runtime (custom executable)', directory, testDataDirectory: data, checks: [], launchesMs: [], status: null }
 const log = []
 async function unusedPort() {
   const server = createServer()
@@ -68,7 +70,8 @@ async function unusedPort() {
 }
 const port = await unusedPort(), nativePort = await unusedPort()
 const base = `http://127.0.0.1:${port}`
-const driver = spawn(driverPath, ['--port', String(port), '--native-port', String(nativePort), '--native-driver', edgePath], { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+const evidenceStub = aiEvidence ? await startEvidenceStub() : null
+const driver = spawn(driverPath, ['--port', String(port), '--native-port', String(nativePort), '--native-driver', edgePath], { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: evidenceStub?.env })
 driver.stdout.on('data', b => log.push(b.toString())); driver.stderr.on('data', b => log.push(b.toString()))
 let spawnError, session
  driver.once('error', e => { spawnError = e })
@@ -437,7 +440,10 @@ try {
   await until(() => request('GET', '/status', undefined, 1500), 15000)
   await launch()
   report.checks.push('Real Tauri runtime and isolated Chinese database path')
-  if (m1 || m2 || m3 || m4) {
+  if (aiEvidence) {
+    const capture = async name => writeFile(join(directory,`${name}.png`), Buffer.from(await request('GET', `/session/${session}/screenshot`), 'base64'))
+    await aiEvidenceScenario({api,unwrap,execute,until,clickText,selectValue,fillLabel,checkLabel,capture,report,stub:evidenceStub})
+  } else if (m1 || m2 || m3 || m4) {
     const resize = (width,height) => request('POST', `/session/${session}/window/rect`, {width,height})
     const capture = async name => writeFile(join(directory,`${name}.png`), Buffer.from(await request('GET', `/session/${session}/screenshot`), 'base64'))
     const context={api,unwrap,execute,until,clickText,selectValue,fillLabel,checkLabel,resize,capture,report}
@@ -504,6 +510,7 @@ try {
 } finally {
   try { await closeSession() } catch (error) { report.cleanupError = String(error); report.passed = false; process.exitCode = 1 }
   if (driver.exitCode === null) driver.kill()
+  await evidenceStub?.close()
   await writeFile(join(directory, 'driver.log'), log.join(''))
   await writeFile(join(directory, 'report.json'), JSON.stringify(report, null, 2))
   console.log(JSON.stringify(report, null, 2))

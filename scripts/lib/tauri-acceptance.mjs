@@ -7,14 +7,14 @@ import { join, resolve } from 'node:path'
 
 const execFileAsync = promisify(execFile)
 
-/** 根据 appVersion 和显式 scenario 返回预期 schema；当前默认场景需严格匹配 v10。 */
+/** 根据 appVersion 和显式 scenario 返回预期 schema；当前默认场景匹配最新 v12。 */
 export function expectedSmokeSchemaVersion(appVersion, scenario) {
   if (scenario === 'b4') return 5
   if (scenario === 'v03') return 6
   if (scenario === 'batch-c') return 9
   if (['batch-d', 'm1', 'm2', 'm3', 'm4'].includes(scenario)) return 10
   const [major, minor] = appVersion.split('.').map(Number)
-  return major >= 1 || minor >= 4 ? 10 : minor >= 3 ? 6 : 5
+  return major >= 1 ? 12 : minor >= 4 ? 10 : minor >= 3 ? 6 : 5
 }
 
 /** 读取本机已安装的 Microsoft Edge WebView2 运行时版本号；不可用时返回 null。 */

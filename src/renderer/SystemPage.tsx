@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Result, SystemStatus } from '../shared/contracts'
+import type { AiObservabilityStats, Result, SystemStatus } from '../shared/contracts'
 import { usePageNavigationBlock } from './ui/Shell'
 import { useUnsavedChanges } from './ui/UnsavedChanges'
 import styles from './App.module.css'
@@ -11,6 +11,7 @@ function valueOf<T>(result: Result<T>): T {
 
 export function SystemPage() {
   const [status, setStatus] = useState<SystemStatus>()
+  const [aiStats, setAiStats] = useState<AiObservabilityStats>()
   const [note, setNote] = useState('')
   const [savedNote, setSavedNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -30,10 +31,15 @@ export function SystemPage() {
     setSaveError('')
     setLoaded(false)
     try {
-      const [health, savedNote] = await Promise.all([window.projectHub.system.getStatus(), window.projectHub.settings.getStartupNote()])
+      const [health, savedNote, aiStatsResult] = await Promise.all([
+        window.projectHub.system.getStatus(),
+        window.projectHub.settings.getStartupNote(),
+        window.projectHub.system.getAiStats(),
+      ])
       if (version !== requestVersion.current) return
       const latestNote = valueOf(savedNote)
       setStatus(valueOf(health))
+      if (aiStatsResult.ok) setAiStats(aiStatsResult.value)
       setNote(latestNote)
       setSavedNote(latestNote)
       setLoaded(true)
@@ -79,6 +85,18 @@ export function SystemPage() {
         <div className={styles.full}><dt>本地数据库</dt><dd className={styles.path}>{status.databasePath}</dd></div>
       </dl> : loadError ? <p role="alert">{loadError}</p> : <p>等待运行状态…</p>}
       {loadError && !status && <button onClick={retryLoad} disabled={busy}>重试连接</button>}
+    </section>
+    <section className={styles.card} aria-labelledby="ai-stats-title">
+      <h2 id="ai-stats-title">AI 调用可观测性</h2>
+      {aiStats ? (
+        aiStats.total_calls > 0 ? <dl className={styles.grid}>
+          <div><dt>累计调用 / 成功</dt><dd>{aiStats.total_calls} / {aiStats.success_calls}（失败 {aiStats.failed_calls}）</dd></div>
+          <div><dt>核对首次合规率</dt><dd>{aiStats.check_calls > 0 ? `${aiStats.check_first_pass_rate}%` : '暂无核对'}</dd></div>
+          <div><dt>混合检索 / 降级</dt><dd>{aiStats.hybrid_calls} 次混合 / {aiStats.bm25_fallback_calls} 次 BM25</dd></div>
+          <div><dt>平均耗时</dt><dd>{aiStats.avg_latency_ms} ms</dd></div>
+          <div><dt>累计输入 / 输出 Token</dt><dd>{aiStats.total_input_tokens} / {aiStats.total_output_tokens}</dd></div>
+        </dl> : <p className={styles.muted}>尚无 AI 核对或混合检索调用记录。</p>
+      ) : <p className={styles.muted}>正在读取调用统计…</p>}
     </section>
     <section className={styles.card} aria-labelledby="storage-title">
       <h2 id="storage-title">持久化检查</h2>

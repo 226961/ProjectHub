@@ -33,6 +33,7 @@ it('smoke schema expectations match current and explicitly selected legacy relea
  expect(expectedSmokeSchemaVersion('1.0.0','base')).toBe(schema)
  expect(expectedSmokeSchemaVersion('1.0.0','native')).toBe(schema)
  expect(expectedSmokeSchemaVersion('1.0.0','u1')).toBe(schema)
+ expect(expectedSmokeSchemaVersion('1.1.0','base')).toBe(schema)
  expect(expectedSmokeSchemaVersion('0.4.0','base')).toBe(10)
  expect(expectedSmokeSchemaVersion('0.3.0','base')).toBe(6)
  expect(expectedSmokeSchemaVersion('0.2.0','base')).toBe(5)
@@ -48,6 +49,12 @@ it('installation always uses the Tauri command rather than a leftover preload AP
  expect(await host.projectHub.projects.list()).toEqual({ok:true,value:[]})
  expect(invoke).toHaveBeenCalledWith('project_hub_invoke',{channel:'projects:list',input:null})
  expect(old).not.toHaveBeenCalled()
+})
+it('eval report uses the current Tauri runtime bridge',async()=>{
+ const invoke=vi.fn().mockResolvedValue({ok:true,value:{mode:'live'}})
+ vi.stubGlobal('window',{__TAURI__:{core:{invoke}}});installRuntimeBridge()
+ expect(await window.projectHub.system.getEvalReport()).toEqual({ok:true,value:{mode:'live'}})
+ expect(invoke).toHaveBeenCalledWith('project_hub_invoke',{channel:'system:eval-report',input:null})
 })
 it('without a Tauri runtime an obsolete API cannot silently report success',async()=>{
  const old=vi.fn().mockResolvedValue({ok:true,value:[]}),host={projectHub:{projects:{list:old}}}

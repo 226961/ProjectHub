@@ -27,7 +27,6 @@ pub enum GitFailure {
 
 type RepositoryState = (Option<String>, Option<String>, bool);
 
-const RECORD_SEPARATOR: &str = "\0";
 const FIELD_SEPARATOR: &str = "\0";
 const MAX_HISTORY_COMMITS: usize = 100;
 const MAX_WORKTREE_FILES: usize = 1000;
@@ -153,28 +152,15 @@ where F: FnMut(&Path, &[&str]) -> Result<String, GitFailure> {
     for fields in page_records {
         let id = fields[0];
         if !valid_commit_id(id) { return Err(GitFailure::Io); }
-        let stat_raw = execute(directory, &["show", "--no-renames", "--numstat", "--format=%x00%H", id])?;
-        let stats_by_id = commit_stats_by_id(&stat_raw);
-        let (files, stats) = stats_by_id.get(id).cloned().unwrap_or_else(|| (vec![], json!({"files":0,"insertions":0,"deletions":0,"binary_files":0})));
+        // 单次只读取一个提交，用空 format 消除额外的哈希和分隔符。
+        let stat_raw = execute(directory, &["show", "--no-renames", "--numstat", "-z", "--format=", id])?;
+        let (files, stats) = parse_numstat_entries(stat_raw.split('\0'));
         commits.push(json!({"id":id,"short_id":short_id(id),"summary":fields[2],"body":fields[7].trim_end_matches('\n'),
             "author":fields[3],"authored_at":fields[4],"committed_at":fields[5],"parents":fields[6].split_whitespace().collect::<Vec<_>>(),
             "files":files,"stats":stats}));
     }
     let next = has_next.then(|| commits.last().and_then(|commit| commit["id"].as_str()).unwrap_or_default().to_owned());
     Ok((commits, next))
-}
-
-/// 将单次 `git log --numstat` 输出按完整提交 id 对齐为文件变化与统计。
-fn commit_stats_by_id(raw: &str) -> std::collections::HashMap<String, (Vec<Value>, Value)> {
-    let mut map = std::collections::HashMap::new();
-    for section in raw.split(RECORD_SEPARATOR) {
-        let mut lines = section.lines();
-        let id = match lines.next() { Some(line) => line.trim().to_owned(), None => continue };
-        if !valid_commit_id(&id) { continue; }
-        let (files, stats) = parse_numstat_entries(lines);
-        map.insert(id, (files, stats));
-    }
-    map
 }
 
 fn read_commit<F>(directory: &Path, execute: &mut F, id: &str) -> Result<Value, GitFailure>
@@ -195,25 +181,22 @@ where F: FnMut(&Path, &[&str]) -> Result<String, GitFailure> {
     // 无父提交（首次提交）需显式 --root 才能取到文件增删，否则 diff 为空。
     let root = fields[6].is_empty();
     let range = if root { id.to_owned() } else { format!("{id}^!") };
-    let mut args = vec!["show", "--format=", "--no-renames", "--numstat"];
+    let mut args = vec!["show", "--format=", "--no-renames", "--numstat", "-z"];
     if root { args.push("--root"); }
     args.push(&range);
     let files = execute(directory, &args)?;
-    let (files, stats) = parse_numstat(&files);
+    let (files, stats) = parse_numstat_entries(files.split('\0'));
     Ok(json!({"id":id,"short_id":short_id(id),"summary":fields[2],"body":fields[7].trim_end_matches('\n'),
         "author":fields[3],"authored_at":fields[4],"committed_at":fields[5],"parents":fields[6].split_whitespace().collect::<Vec<_>>(),
         "files":files,"stats":stats}))
 }
 
-fn parse_numstat(output: &str) -> (Vec<Value>, Value) {
-    parse_numstat_entries(output.lines())
-}
-
-/// 解析逐文件增删计数；支持以 NUL 分隔的路径，保留文件名中的换行和制表符。
+/// 解析 `git show --numstat -z` 的 NUL 分隔记录，保留文件名中的换行和制表符。
 fn parse_numstat_entries<'a>(entries: impl Iterator<Item = &'a str>) -> (Vec<Value>, Value) {
     let mut files = Vec::new(); let (mut insertions, mut deletions, mut binary_files) = (0_i64, 0_i64, 0_i64);
-    for line in entries {
-        let fields: Vec<_> = line.splitn(3, '\t').collect(); if fields.len() != 3 { continue; }
+    for entry in entries {
+        if entry.is_empty() { continue; }
+        let fields: Vec<_> = entry.splitn(3, '\t').collect(); if fields.len() != 3 { continue; }
         let binary = fields[0] == "-" && fields[1] == "-";
         let inserted = if binary { 0 } else { fields[0].parse().unwrap_or(0) };
         let deleted = if binary { 0 } else { fields[1].parse().unwrap_or(0) };
@@ -255,6 +238,24 @@ pub fn compare_commits(directory: Option<&str>, before: &str, after: &str) -> Re
     let truncated = files.len() > MAX_WORKTREE_FILES;
     files.truncate(MAX_WORKTREE_FILES);
     Ok(json!({"before_commit":before,"after_commit":after,"files":files,"stats":stats,"truncated":truncated}))
+}
+
+/// 为尚未保存的执行读取暂存区相对 HEAD 的统计。不比较工作区文件，避免触发仓库配置的 clean 过滤器。
+pub(crate) fn compare_index(directory: Option<&str>) -> Result<Value, GitFailure> {
+    let path = Path::new(directory.filter(|value| !value.is_empty()).ok_or(GitFailure::Io)?);
+    let deadline = Instant::now() + GIT_TIMEOUT;
+    let head = run_command(git_command(path, &["rev-parse", "--verify", "HEAD"]), deadline)?;
+    let head = head.trim();
+    if !valid_commit_id(head) { return Err(GitFailure::Io); }
+    let output = run_command(git_command(path, &["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--numstat", "-z", head, "--"]), deadline)?;
+    let (mut files, stats) = parse_numstat_entries(output.split('\0'));
+    if files.is_empty() {
+        return Ok(json!({"diff":null,"message":"暂存区没有相对 HEAD 的变更；未读取未暂存文件，不能据此判断没有改动。"}));
+    }
+    let truncated = files.len() > MAX_WORKTREE_FILES;
+    files.truncate(MAX_WORKTREE_FILES);
+    Ok(json!({"diff":{"before_commit":head,"files":files,"stats":stats,"truncated":truncated},
+        "message":"仅统计核对时的暂存区改动；不含未暂存文件或历史提交。"}))
 }
 
 fn worktree<F>(directory: &Path, execute: &mut F) -> Result<Value, GitFailure>

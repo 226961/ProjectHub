@@ -715,7 +715,40 @@ fn record(conn: &mut Connection, input: Value) -> AppResult<Value> {
     })?;
     Ok(normalize_record_receipt(result))
 }
-/// 使用同一已关联仓库比较执行前后的已提交变化；无法重建的未提交内容明确标注。
+/// 将执行前后两份 Git 快照转为独立于数据库连接的比较参数。
+pub(crate) struct SavedGitDiff {
+    directory: String,
+    before: String,
+    after: String,
+}
+
+/// 按已保存执行读取比较参数；绑定目录改变或缺少基线时返回 None。
+pub(crate) fn saved_git_diff_source(conn: &Connection, directory: Option<&str>, execution_id: &str) -> AppResult<Option<SavedGitDiff>> {
+    let Some(directory) = directory else { return Ok(None); };
+    let row = c::one(conn,"SELECT b.commit_hash AS before_hash,e.commit_hash AS after_hash,b.directory AS before_directory,e.directory AS after_directory FROM git_evidence_snapshots e JOIN git_evidence_snapshots b ON b.id=e.baseline_snapshot_id AND b.project_id=e.project_id AND b.task_id=e.task_id AND b.work_epoch=e.work_epoch WHERE e.execution_id=?1 AND e.capture_kind='EXECUTION'",[execution_id])?;
+    Ok(row.and_then(|row| {
+        if row["before_directory"] != directory || row["after_directory"] != directory {
+            return None;
+        }
+        Some(SavedGitDiff {
+            directory: directory.to_owned(),
+            before: row["before_hash"].as_str()?.to_owned(),
+            after: row["after_hash"].as_str()?.to_owned(),
+        })
+    }))
+}
+
+/// 只读比较执行前后的已提交内容；不将当前工作区充作历史证据。
+pub(crate) fn compare_saved_git(source: Option<SavedGitDiff>) -> Value {
+    if let Some(source) = source {
+        if let Ok(diff) = crate::git::compare_commits(Some(&source.directory), &source.before, &source.after) {
+            return json!({"diff":diff,"message":"仅比较当时的已提交内容；无法重建历史未提交内容。"});
+        }
+    }
+    json!({"diff":null,"message":"执行前基线或提交不可用，无法比较；历史未提交内容无法重建。"})
+}
+
+/// 查询归属并使用已关联仓库比较执行前后的已提交变化。
 fn git_diff(conn: &Connection, raw: Value) -> AppResult<Value> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -723,17 +756,7 @@ fn git_diff(conn: &Connection, raw: Value) -> AppResult<Value> {
     let key:DiffKey=c::object(raw)?;
     owned_execution(conn,&key.project_id,&key.task_id,&key.execution_id)?;
     let project=c::project(conn,&key.project_id)?;
-    let row=c::one(conn,"SELECT b.commit_hash AS before_hash,e.commit_hash AS after_hash,b.directory AS before_directory,e.directory AS after_directory FROM git_evidence_snapshots e JOIN git_evidence_snapshots b ON b.id=e.baseline_snapshot_id AND b.project_id=e.project_id AND b.task_id=e.task_id AND b.work_epoch=e.work_epoch WHERE e.execution_id=?1 AND e.capture_kind='EXECUTION'",[&key.execution_id])?;
-    if let Some(row)=row {
-        if row["before_directory"]==project["directory"] && row["after_directory"]==project["directory"] {
-            if let (Some(before),Some(after))=(row["before_hash"].as_str(),row["after_hash"].as_str()) {
-                if let Ok(diff)=crate::git::compare_commits(project["directory"].as_str(),before,after) {
-                    return Ok(json!({"diff":diff,"message":"仅比较当时的已提交内容；无法重建历史未提交内容。"}));
-                }
-            }
-        }
-    }
-    Ok(json!({"diff":null,"message":"执行前基线或提交不可用，无法比较；历史未提交内容无法重建。"}))
+    Ok(compare_saved_git(saved_git_diff_source(conn, project["directory"].as_str(), &key.execution_id)?))
 }
 
 /// 分派受控生命周期命令。

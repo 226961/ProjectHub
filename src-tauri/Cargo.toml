@@ -1,6 +1,6 @@
 [package]
 name = "project-hub-desktop"
-version = "1.0.0"
+version = "1.2.0"
 edition = "2021"
 publish = false
 
@@ -16,6 +16,10 @@ required-features = ["desktop"]
 [[bin]]
 name = "projecthub-cli"
 path = "src/bin/projecthub-cli.rs"
+
+[[bin]]
+name = "projecthub-mcp"
+path = "src/bin/projecthub-mcp.rs"
 
 [features]
 default = ["desktop"]

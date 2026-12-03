@@ -1,6 +1,6 @@
 {
   "name": "project-hub",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Local-first project management desktop application",
   "license": "MIT",
   "private": true,
@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:ui": "vitest run",
+    "test:browser:drafts": "node --test tests/form-draft-entries-browser.test.mjs",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --locked --target-dir artifacts/tmp/tauri/target",
     "tauri:dev": "node scripts/tauri.mjs dev",
     "tauri:build": "node scripts/tauri.mjs build",
@@ -23,7 +24,9 @@
     "release:live": "node scripts/tauri.mjs release-live",
     "package:portable": "node scripts/tauri.mjs portable",
     "cli": "node scripts/tauri.mjs cli",
+    "mcp": "node scripts/tauri.mjs mcp",
     "smoke": "node scripts/smoke-tauri.mjs --full",
+    "smoke:portable-mcp": "node scripts/smoke-portable-mcp.mjs",
     "smoke:tauri": "node scripts/smoke-tauri.mjs",
     "smoke:tauri:full": "node scripts/smoke-tauri.mjs --full",
     "smoke:tauri:native": "node scripts/smoke-tauri.mjs --native",
@@ -37,10 +40,12 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@types/node": "24.19.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.2.1",
+    "playwright-core": "1.65.2",
     "typescript": "7.0.2",
     "vite": "8.3.6",
     "vitest": "5.1.0"

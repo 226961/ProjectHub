@@ -62,6 +62,147 @@ fn lock_service(service: &Mutex<Service>) -> AppResult<std::sync::MutexGuard<'_,
         .map_err(|_| AppError::storage("数据库连接状态异常，请退出后重试"))
 }
 
+/// 生成只读快照后释放 Service 锁，完成 Git/模型调用后再确认结果仍对应当前任务修订，并尽量落库观测指标。
+pub fn check_evidence(root: &Path, service_lock: &Mutex<Service>, raw: Value) -> AppResult<Value> {
+    let input = project_hub_core::ai_evidence::CheckInput::parse(raw)?;
+    let retrieved_count = input.retrieved_count() as i64;
+    let context = {
+        let service = lock_service(service_lock)?;
+        input.capture(service.database.connection()?)?
+    };
+    let worker_res = project_hub_core::ai_worker::check(root, context.into_request());
+    let service = lock_service(service_lock)?;
+    let conn = service.database.connection()?;
+    match worker_res {
+        Ok(result) => {
+            let usage = &result["usage"];
+            project_hub_core::ai_observability::record_best_effort(
+                conn,
+                &project_hub_core::ai_observability::AiCallRecord {
+                    project_id: Some(&input.project_id),
+                    task_id: Some(&input.task_id),
+                    call_type: "CHECK_EVIDENCE",
+                    mode_or_verdict: result["verdict"].as_str(),
+                    model: usage["model"].as_str(),
+                    input_tokens: usage["input_tokens"].as_i64().unwrap_or(0),
+                    output_tokens: usage["output_tokens"].as_i64().unwrap_or(0),
+                    latency_ms: usage["latency_ms"].as_i64().unwrap_or(0),
+                    schema_retried: usage["schema_retried"].as_bool().unwrap_or(false),
+                    retrieved_count,
+                    success: true,
+                    error_code: None,
+                },
+            );
+            input.current_task(conn)?;
+            Ok(result)
+        }
+        Err(err) => {
+            project_hub_core::ai_observability::record_best_effort(
+                conn,
+                &project_hub_core::ai_observability::AiCallRecord {
+                    project_id: Some(&input.project_id),
+                    task_id: Some(&input.task_id),
+                    call_type: "CHECK_EVIDENCE",
+                    mode_or_verdict: None,
+                    model: None,
+                    input_tokens: 0,
+                    output_tokens: 0,
+                    latency_ms: 0,
+                    schema_retried: false,
+                    retrieved_count,
+                    success: false,
+                    error_code: Some(&err.code),
+                },
+            );
+            Err(err)
+        }
+    }
+}
+
+/// 锁内同步索引并召回候选，放锁执行 Python 混排，再按哈希条件短锁缓存新向量并记录调用观测指标。
+pub fn retrieve_context(root: &Path, service_lock: &Mutex<Service>, raw: Value) -> AppResult<Value> {
+    let prepared = {
+        let service = lock_service(service_lock)?;
+        project_hub_core::retrieval::prepare(service.database.connection()?, raw)?
+    };
+    let project_id = prepared.project_id().to_owned();
+    let task_id = prepared.task_id().map(str::to_owned);
+    let request = project_hub_core::retrieval::worker_request(&prepared);
+    let worker_res = project_hub_core::ai_worker::run_module(root, "retrieve-context", request);
+    let mut service = lock_service(service_lock)?;
+    match worker_res {
+        Ok(raw_result) => {
+            let conn = service.database.connection_mut()?;
+            match project_hub_core::retrieval::finish(conn, prepared, raw_result) {
+                Ok(out) => {
+                    let usage = &out["usage"];
+                    let hit_count = out["items"].as_array().map(|a| a.len() as i64).unwrap_or(0);
+                    project_hub_core::ai_observability::record_best_effort(
+                        conn,
+                        &project_hub_core::ai_observability::AiCallRecord {
+                            project_id: Some(&project_id),
+                            task_id: task_id.as_deref(),
+                            call_type: "RETRIEVE_CONTEXT",
+                            mode_or_verdict: usage["mode"].as_str(),
+                            model: usage["embedding_model"].as_str(),
+                            input_tokens: usage["input_tokens"].as_i64().unwrap_or(0),
+                            output_tokens: 0,
+                            latency_ms: usage["latency_ms"].as_i64().unwrap_or(0),
+                            schema_retried: false,
+                            retrieved_count: hit_count,
+                            success: true,
+                            error_code: None,
+                        },
+                    );
+                    Ok(out)
+                }
+                Err(err) => {
+                    project_hub_core::ai_observability::record_best_effort(
+                        conn,
+                        &project_hub_core::ai_observability::AiCallRecord {
+                            project_id: Some(&project_id),
+                            task_id: task_id.as_deref(),
+                            call_type: "RETRIEVE_CONTEXT",
+                            mode_or_verdict: None,
+                            model: None,
+                            input_tokens: 0,
+                            output_tokens: 0,
+                            latency_ms: 0,
+                            schema_retried: false,
+                            retrieved_count: 0,
+                            success: false,
+                            error_code: Some(&err.code),
+                        },
+                    );
+                    Err(err)
+                }
+            }
+        }
+        Err(err) => {
+            if let Ok(conn) = service.database.connection() {
+                project_hub_core::ai_observability::record_best_effort(
+                    conn,
+                    &project_hub_core::ai_observability::AiCallRecord {
+                        project_id: Some(&project_id),
+                        task_id: task_id.as_deref(),
+                        call_type: "RETRIEVE_CONTEXT",
+                        mode_or_verdict: None,
+                        model: None,
+                        input_tokens: 0,
+                        output_tokens: 0,
+                        latency_ms: 0,
+                        schema_retried: false,
+                        retrieved_count: 0,
+                        success: false,
+                        error_code: Some(&err.code),
+                    },
+                );
+            }
+            Err(err)
+        }
+    }
+}
+
 /// 分派桌面端原生交互与只读 Git 命令。
 /// 原生文件/目录弹窗、系统确认框、剪贴板写入以及外部 Git 子进程全部在数据库互斥锁外执行，
 /// 避免弹窗等待或外部进程期间阻塞其他 IPC 请求；数据库读写仍在短持锁内完成。

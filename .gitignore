@@ -29,3 +29,11 @@ coverage/
 
 # Local temporary diagnostics
 /tests/_tmp-*
+
+# Python AI submodule local environment & caches
+/python/.venv/
+/python/.pytest_cache/
+/python/**/__pycache__/
+
+# JetBrains IDE local settings
+/.idea/

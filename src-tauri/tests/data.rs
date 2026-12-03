@@ -346,6 +346,25 @@ mod data {
         }
 
         #[test]
+        fn restore_refuses_to_switch_while_another_database_connection_is_open() {
+            let root = fixture();
+            let (mut db, mut manager) = setup(root.path());
+            let info = manager.backup(&mut db, root.path()).unwrap();
+            let preview = manager.prepare_restore(&mut db, &backup_dir(&info)).unwrap();
+            let other = Database::open(&db.file).unwrap();
+            note(&other, "另一个进程刚写入的值");
+            let error = manager.restore(&mut db, preview["token"].as_str().unwrap()).unwrap_err();
+            assert_eq!(error.code, "STORAGE_ERROR");
+            assert!(!marker(&db).exists());
+            assert_eq!(read_note(&other), "另一个进程刚写入的值");
+            assert_eq!(read_note(&db), "另一个进程刚写入的值");
+            let foreign_keys: bool = db.connection().unwrap()
+                .pragma_query_value(None, "foreign_keys", |row| row.get(0)).unwrap();
+            assert!(foreign_keys, "恢复抢锁失败后重开的连接也必须启用外键约束");
+            drop(other);
+        }
+
+        #[test]
         fn recovery_snapshot_must_succeed_before_pending_or_closing_live() {
             let root = fixture();
             let (mut db, mut manager) = setup(root.path());

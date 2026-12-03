@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 /// CLI 禁止执行的受限频道：人工验收、恢复备份以及依赖桌面弹窗/剪贴板的命令均不开放。
 const BLOCKED_CHANNELS: &[&str] = &[
+    "context:retrieve",
     "projects:choose-directory",
     "flow:fingerprint-pick",
     "flow:references-copy",
@@ -45,6 +46,15 @@ pub fn enforce_policy(channel: &str, input: &Value) -> AppResult<()> {
         && input
             .get("acceptance")
             .is_some_and(|value| !value.is_null())
+    {
+        return Err(AppError::new(
+            "FORBIDDEN_CLI",
+            "CLI 模式禁止提交人工验收决定，请由本人在客户端确认验收。",
+        ));
+    }
+    // 先于业务路由阻止用任务状态接口冒充真人验收；后端自身仍保留完成态门禁。
+    if channel == "projects:task-transition"
+        && input.get("status") == Some(&json!("ACCEPTED"))
     {
         return Err(AppError::new(
             "FORBIDDEN_CLI",
@@ -142,8 +152,18 @@ pub fn execute(command: CliCommand) -> AppResult<Value> {
         &command.profile,
         command.test_data_dir.as_deref(),
     )?;
-    paths.prepare()?;
-    let database = Database::open(&paths.database_path())?;
+    let database = if command.channel == "system:snapshot" {
+        // 升级脚本需要备份原版本；仅取一致性快照，禁止打开源库时顺带迁移或恢复。
+        paths.check_existing_data_dir()?;
+        Database::open_for_snapshot(&paths.database_path())?
+    } else if command.profile == "live" {
+        // 正式库的建库、迁移和中断恢复必须由对应桌面端处理；CLI 只连接现有当前版本库。
+        paths.check_existing_data_dir()?;
+        Database::open_current(&paths.database_path(), true)?
+    } else {
+        paths.prepare()?;
+        Database::open(&paths.database_path())?
+    };
     let mut service = Service::new(database);
     execute_on_service(&mut service, &command.channel, command.input)
 }
