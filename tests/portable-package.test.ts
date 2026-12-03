@@ -49,7 +49,11 @@ it.runIf(process.platform==='win32')('portable packaging ships only explicit fil
   }
  }
  const info=JSON.parse(await readFile(join(first.staging,'release-info.json'),'utf8'))
- expect(info).toMatchObject({appVersion:'1.0.0',schemaVersion:10,status:'local-unpublished',signed:false})
+ expect(info).toMatchObject({appVersion:'1.0.0',schemaVersion:10,signed:false})
+ expect(info).not.toHaveProperty('status')
+ const guide=await readFile(join(first.staging,'使用说明.md'),'utf8')
+ expect(guide).toContain('未签名')
+ expect(guide).not.toMatch(/本地未发布|免安装试用包|候选包包含/)
  expect(info.files).toEqual(expect.arrayContaining([expect.objectContaining({path:'release/tauri-v1.0.0/projecthub-mcp.exe',bytes:128})]))
  for(const entry of info.files)expect(createHash('sha256').update(await readFile(join(first.staging,entry.path))).digest('hex')).toBe(entry.sha256)
  expect(createHash('sha256').update(await readFile(first.zip)).digest('hex')).toBe(first.zipSha256)
