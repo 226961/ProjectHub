@@ -4,6 +4,17 @@ import {constants} from 'node:fs'
 import {copyFile, lstat, mkdir, mkdtemp, readFile, writeFile} from 'node:fs/promises'
 import {dirname, join} from 'node:path'
 
+/** 读取并验证 Windows x64 候选程序，缺失、非普通文件或 PE 格式不符时抛错。 */
+async function readWindowsExecutable(path) {
+  if (!(await lstat(path)).isFile()) throw new Error(`Candidate must be a regular executable file: ${path}`)
+  const bytes = await readFile(path)
+  const pe = bytes.length >= 64 ? bytes.readUInt32LE(60) : -1
+  if (bytes.toString('ascii', 0, 2) !== 'MZ' || pe < 0 || pe + 6 > bytes.length || bytes.readUInt32LE(pe) !== 0x4550 || bytes.readUInt16LE(pe + 4) !== 0x8664) {
+    throw new Error(`Candidate is not a Windows x64 PE executable: ${path}`)
+  }
+  return bytes
+}
+
 /** 从 root 的已构建候选创建独立 ZIP；只复制白名单文件，返回新产物目录，缺包或版本不一致时抛错。 */
 export async function createPortablePackage(root) {
   if (process.platform !== 'win32') throw new Error('Portable packaging currently requires Windows and PowerShell 7')
@@ -19,19 +30,16 @@ export async function createPortablePackage(root) {
   if (pkg.name !== 'project-hub' || !/^\d+\.\d+\.\d+$/.test(pkg.version) || pkg.version !== tauri.version || pkg.version !== cargoVersion || !schemaVersion) {
     throw new Error('Package, Tauri and Cargo versions must match, with a valid database schema')
   }
-  const candidate = join(root, `release/tauri-v${pkg.version}-candidate/ProjectHubTauri.exe`)
-  if (!(await lstat(candidate)).isFile()) throw new Error('Candidate must be a regular executable file')
-  const bytes = await readFile(candidate)
-  const pe = bytes.length >= 64 ? bytes.readUInt32LE(60) : -1
-  if (bytes.toString('ascii', 0, 2) !== 'MZ' || pe < 0 || pe + 6 > bytes.length || bytes.readUInt32LE(pe) !== 0x4550 || bytes.readUInt16LE(pe + 4) !== 0x8664) {
-    throw new Error('Candidate is not a Windows x64 PE executable')
-  }
+  const candidateDir = join(root, `release/tauri-v${pkg.version}-candidate`)
+  const bytes = await readWindowsExecutable(join(candidateDir, 'ProjectHubTauri.exe'))
+  const mcpBytes = await readWindowsExecutable(join(candidateDir, 'projecthub-mcp.exe'))
   const basename = `ProjectHub-${pkg.version}-windows-x64`
   const parent = join(root, 'release/portable')
   await mkdir(parent, {recursive:true})
   const directory = await mkdtemp(join(parent, `${basename}-`))
   const staging = join(directory, 'ProjectHub')
   const executable = `release/tauri-v${pkg.version}/ProjectHubTauri.exe`
+  const mcpExecutable = `release/tauri-v${pkg.version}/projecthub-mcp.exe`
   const contents = {
     'package.json': JSON.stringify({name:'project-hub', version:pkg.version}, null, 2) + '\n',
     '启动 ProjectHub.cmd': [
@@ -47,7 +55,7 @@ export async function createPortablePackage(root) {
     ].join('\r\n'),
     '使用说明.md': `# Project Hub ${pkg.version} Windows 免安装试用包
 
-本地未发布、未签名的 Windows x64 程序，数据库结构 v${schemaVersion}。请安装 WebView2；普通使用不需要 Node.js、Rust 或管理员权限。
+本地未发布、未签名的 Windows x64 程序，数据库结构 v${schemaVersion}。请安装 WebView2；普通使用不需要 Node.js、Rust 或管理员权限。候选包包含本地 MCP，接入及写入权限说明见工程运行说明 4.1 节。
 
 ## 首次使用
 
@@ -78,6 +86,7 @@ export async function createPortablePackage(root) {
   const copies = [
     ['LICENSE', 'LICENSE'],
     [null, executable],
+    [null, mcpExecutable],
   ]
   for (const [path, text] of Object.entries(contents)) {
     await mkdir(dirname(join(staging, path)), {recursive:true})
@@ -86,7 +95,7 @@ export async function createPortablePackage(root) {
   for (const [source, target] of copies) {
     await mkdir(dirname(join(staging, target)), {recursive:true})
     if (source) await copyFile(join(root, source), join(staging, target), constants.COPYFILE_EXCL)
-    else await writeFile(join(staging, target), bytes, {flag:'wx'})
+    else await writeFile(join(staging, target), target === executable ? bytes : mcpBytes, {flag:'wx'})
   }
   const sha256 = value => createHash('sha256').update(value).digest('hex')
   const files = []

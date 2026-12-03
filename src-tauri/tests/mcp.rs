@@ -1,5 +1,5 @@
 use project_hub_core::{
-    common::new_id, database::Database, mcp::Server, paths::RuntimePaths, service::Service,
+    common::new_id, database::{acquire_db_lock, Database, LockMode}, mcp::Server, paths::RuntimePaths, service::Service,
 };
 use serde_json::{json, Value};
 use std::{
@@ -9,6 +9,7 @@ use std::{
     process::{Command, Stdio},
 };
 use tempfile::TempDir;
+use std::time::Duration;
 
 /// 为 MCP 协议测试创建带独立 test profile 的合成仓库和数据库目录。
 fn fixture() -> (TempDir, RuntimePaths) {
@@ -82,6 +83,22 @@ fn read_only_server_lists_only_safe_tools_and_requires_initialized_notification(
     let pending = call(&mut server, 6, "projects_list", json!({}));
     assert_eq!(pending["result"]["isError"], true);
     assert_eq!(fs::read(marker).unwrap(), b"unfinished restore");
+}
+
+#[test]
+fn mcp_rejects_access_during_exclusive_maintenance_then_recovers() {
+    let (_dir, paths) = fixture();
+    let file = paths.database_path();
+    drop(Database::open(&file).unwrap());
+    let guard = acquire_db_lock(&file, LockMode::Exclusive, Duration::from_secs(2)).unwrap();
+    let mut server = Server::new(paths, false);
+    initialize(&mut server);
+    let blocked = call(&mut server, 3, "projects_list", json!({}));
+    assert_eq!(blocked["result"]["isError"], true);
+    drop(guard);
+    let recovered = call(&mut server, 4, "projects_list", json!({}));
+    assert_eq!(recovered["result"]["isError"], false);
+    assert_eq!(recovered["result"]["content"][0]["text"], "[]");
 }
 
 /// 启动实际 MCP 二进制，按 stdio 发送协议帧，关闭输入后收集所有响应。

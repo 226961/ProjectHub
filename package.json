@@ -1,6 +1,6 @@
 {
   "name": "project-hub",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Local-first project management desktop application",
   "license": "MIT",
   "private": true,
@@ -26,6 +26,7 @@
     "cli": "node scripts/tauri.mjs cli",
     "mcp": "node scripts/tauri.mjs mcp",
     "smoke": "node scripts/smoke-tauri.mjs --full",
+    "smoke:portable-mcp": "node scripts/smoke-portable-mcp.mjs",
     "smoke:tauri": "node scripts/smoke-tauri.mjs",
     "smoke:tauri:full": "node scripts/smoke-tauri.mjs --full",
     "smoke:tauri:native": "node scripts/smoke-tauri.mjs --native",
@@ -39,6 +40,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@types/node": "24.19.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
