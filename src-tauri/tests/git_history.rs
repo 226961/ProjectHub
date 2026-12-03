@@ -18,6 +18,8 @@ fn git_fixture(root: &std::path::Path, args: &[&str]) -> String {
 fn history_paginates_commits_and_separates_worktree_changes() {
     let root = fixture();
     git_fixture(root.path(), &["init", "--initial-branch=main"]);
+    // 显式启用 Git 默认的非 ASCII 路径转义，避免继承开发机的全局配置掩盖问题。
+    git_fixture(root.path(), &["config", "core.quotePath", "true"]);
     let path = root.path().to_str().unwrap();
     let query = |before, page_size| HistoryQuery { directory: Some(path.into()), before, page_size, commit: None };
     let empty = history(query(None, 50));
@@ -61,7 +63,28 @@ fn history_paginates_commits_and_separates_worktree_changes() {
     assert_eq!(selected["selected_commit"]["parents"].as_array().unwrap().len(), 0);
     assert_eq!(selected["selected_commit"]["stats"]["insertions"], 1, "first commit must include its root diff");
     assert_eq!(selected["selected_commit"]["files"].as_array().unwrap().len(), 1);
+    assert_eq!(selected["selected_commit"]["files"][0]["path"], "文件 空格.txt");
     assert!(selected["commits"].is_null());
+}
+
+/// 历史列表和详情均应保留 Git 允许的特殊路径字符，不受 quotePath 配置影响。
+#[cfg(unix)]
+#[test]
+fn history_preserves_tab_and_newline_in_filenames() {
+    let root = fixture();
+    git_fixture(root.path(), &["init", "--initial-branch=main"]);
+    git_fixture(root.path(), &["config", "core.quotePath", "true"]);
+    let name = "中文\t文件\n名.txt";
+    std::fs::write(root.path().join(name), "first\n").unwrap();
+    git_fixture(root.path(), &["add", "."]);
+    git_fixture(root.path(), &["commit", "-m", "特殊路径"]);
+    let directory = Some(root.path().to_str().unwrap().to_owned());
+    let list = history(HistoryQuery { directory: directory.clone(), before: None, page_size: 50, commit: None });
+    assert_eq!(list["kind"], "OK", "{}", list["message"]);
+    assert_eq!(list["commits"][0]["files"][0]["path"], name);
+    let id = list["commits"][0]["id"].as_str().unwrap().to_owned();
+    let detail = history(HistoryQuery { directory, before: None, page_size: 50, commit: Some(id) });
+    assert_eq!(detail["selected_commit"]["files"][0]["path"], name);
 }
 
 #[test]
