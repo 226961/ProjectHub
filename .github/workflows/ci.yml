@@ -29,6 +29,16 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: python/uv.lock
+
+      # Rust 跨语言回归也需要已同步的项目 Python 虚拟环境。
+      - name: Setup Python environment
+        run: uv sync --directory python --locked
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
@@ -38,12 +48,6 @@ jobs:
 
       - name: Frontend tests
         run: npm test
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-          cache-dependency-glob: python/uv.lock
 
       - name: Cache BGE-M3 model
         uses: actions/cache@v4
