@@ -2,7 +2,7 @@
 
 本地优先的个人项目管理与交接记录桌面应用。它记录项目目标、阶段、任务、需求池和当前主线，保存不可变的交接快照，并把“执行 / 验证 / 人工验收”分开登记。工具不会自动运行 AI、不会替用户验收，也不提供云端同步。
 
-当前公开版本：`v1.2.0`。[下载 Windows 免安装包及校验文件](https://github.com/226961/ProjectHub/releases/tag/v1.2.0)，使用方式、验证范围和限制见 [v1.2.0 发布说明](docs/Release说明-v1.2.0.md)。当前源码为尚未发布的 `v1.3.0` 候选版，范围见 [v1.3.0 候选说明](docs/Release说明-v1.3.0.md)。历史版本见 [v1.0.0 发布说明](docs/Release说明-v1.0.0.md)和 [v1.1.0 本地发布说明](docs/Release说明-v1.1.0.md)（1.1.0 未公开发布）。
+当前公开版本：`v1.3.0`。[下载 Windows 免安装包及校验文件](https://github.com/226961/ProjectHub/releases/tag/v1.3.0)，使用方式、验证范围和限制见 [v1.3.0 发布说明](docs/Release说明-v1.3.0.md)。历史版本见 [v1.2.0 发布说明](docs/Release说明-v1.2.0.md)、[v1.0.0 发布说明](docs/Release说明-v1.0.0.md)和 [v1.1.0 本地发布说明](docs/Release说明-v1.1.0.md)（1.1.0 未公开发布）。
 
 ## 架构与 AI 能力（Eval v3）
 
@@ -18,7 +18,7 @@ flowchart LR
 
 - **本地向量检索**：支持 `bge-m3` ONNX 推理；也可配置 OpenAI 兼容 Embedding，结合 SQLite FTS5，通过 RRF 融合排序。
 - **结构化证据核对**：Python 调用兼容 Chat Completions 的模型并校验结构化结果；任务状态仍由 Rust 规则和用户控制。
-- **MCP 工具服务**：Rust 提供 stdio MCP 接口，默认只读；写入需显式启用，人工验收和整库恢复始终受限。当前源码候选版支持项目、阶段、任务、主线和记忆管理；已发布的 1.2.0 包仅开放执行与验证登记。接入方式见[工程运行说明](docs/工程运行说明.md#41-本地-mcp-接入)。
+- **MCP 工具服务**：Rust 提供 stdio MCP 接口，默认只读；写入需显式启用，人工验收和整库恢复始终受限。1.3.0 支持项目、阶段、任务、主线和记忆管理；1.2.0 包仅开放执行与验证登记。接入方式见[工程运行说明](docs/工程运行说明.md#41-本地-mcp-接入)。
 - **数据边界**：业务数据保存在本地 SQLite；AI 模型调用仅在配置外部服务时发生。使用外部 MCP 客户端时，避免提供真实项目隐私数据。
 
 ### Eval v3 实测指标
@@ -42,7 +42,7 @@ flowchart LR
 
 ### 方式 A：使用已发布构建包（推荐）
 
-1. 从 [v1.2.0 GitHub Release](https://github.com/226961/ProjectHub/releases/tag/v1.2.0) 下载 Windows x64 免安装包及 SHA-256 校验文件，按[发布说明](docs/Release说明-v1.2.0.md)校验 ZIP。
+1. 从 [v1.3.0 GitHub Release](https://github.com/226961/ProjectHub/releases/tag/v1.3.0) 下载 Windows x64 免安装包及 SHA-256 校验文件，按[发布说明](docs/Release说明-v1.3.0.md)校验 ZIP。
 2. 解压完整 `ProjectHub` 目录，保持其中 `release/` 结构。配套入口与源码仓库均统一指向 `release/tauri-v<版本>/ProjectHubTauri.exe`。
 3. 双击根目录的 `启动 ProjectHub.cmd`。脚本固定使用 `live` 数据模式，程序缺失时停止，不回退历史版本。
 
