@@ -1,13 +1,13 @@
-# Project Hub v1.2.0 发布说明（待发布）
+# Project Hub v1.2.0 发布说明
 
-`1.2.0` 已完成下述隔离技术检查，**尚未创建 GitHub Release、上传附件或完成人工验收**。本说明为发布准备，不代表已经公开发布。安装器、自动更新和云同步尚未提供。
+`1.2.0` 已公开发布，并完成下述隔离技术检查；用户本人尚未完成整版人工验收。安装器、自动更新和云同步尚未提供。
 
-## 候选包
+## 下载与校验
 
-- 文件：`ProjectHub-1.2.0-windows-x64.zip`；Windows x64 免安装目录包，需要 Microsoft WebView2 Runtime，程序未签名。
-- 当前候选 ZIP SHA-256：`3f55171f1bcc9ea1d16dc67771e9abfd8ac42722f11ac69f42f7c0fcb37086a5`。
-- ZIP 构建来源：提交 `2387a1089094b1f9211f3b27283fbfbbe4583504`；合并到 `main` 的提交 `64588934fd5dad2606b728aa325b915e77b665f0` 与其源码树一致，但 ZIP 并非从该合并提交重新构建。
-- 上述候选包内 `release-info.json` 标记为 `local-unpublished`。后续打包器改动已在本地测试，新包清单不再固定发布状态；基于最终提交的新包尚未构建或验证，发布前须按实际结果更新提交和摘要。
+- [GitHub Release 和附件](https://github.com/226961/ProjectHub/releases/tag/v1.2.0)：Windows x64 免安装包及 SHA-256 校验文件。
+- 文件：`ProjectHub-1.2.0-windows-x64.zip`；需要 Microsoft WebView2 Runtime，程序未签名。
+- ZIP SHA-256：`208c28540e00258d8c1e5814e28aafcac4144e81f9186d3d2c1b7fd6886500f1`。
+- 构建来源：`main` 提交 `24807c8d77f6265148b21e19e4830763d07d64c9`。
 
 PowerShell 校验方式：
 
@@ -15,7 +15,7 @@ PowerShell 校验方式：
 (Get-FileHash .\ProjectHub-1.2.0-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
 ```
 
-下载链接及最终附件摘要在公开发布后填写；重新打包后的摘要不能沿用上面的候选值。
+校验结果应与上述 ZIP 摘要一致；重新打包后的摘要可能不同。
 
 ## 本版范围
 
@@ -34,14 +34,14 @@ PowerShell 校验方式：
 
 ## 已验证范围
 
-- GitHub Actions：PR 对 `2387a10` 通过，合并后的 `main` 对 `6458893` 通过；两者源码树一致。实际运行记录：[PR CI](https://github.com/226961/ProjectHub/actions/runs/47035249176)、[main CI](https://github.com/226961/ProjectHub/actions/runs/47045269514)。
-- 上述 `3f55171f...` 候选 ZIP 在全新隔离目录核对了 9 个文件及清单摘要；包内桌面端和 MCP 共用隔离 live 库，官方 SDK 验证只读、受控写入、幂等、修订冲突及回读。
-- BaoCode 使用该候选包内 MCP 对隔离任务完成真实宿主读取、受控写入、相同请求重放与回读；没有提交人工验收。
-- 该候选桌面 EXE 在独立 test profile 中通过真实桌面业务、原生备份/恢复和重启回读；另由 AI 代操作包内启动器，创建合成项目并重启回读。这些均为技术检查，不等于用户本人验收；上述结果不能直接证明后续重建 ZIP 已通过。
+- GitHub Actions：发布包来源提交 `24807c8` 的[远程 CI](https://github.com/226961/ProjectHub/actions/runs/47060927151)通过，包含 Rust、前端、Python 测试、Eval mock 和候选构建。
+- 公开 ZIP 的文件清单、摘要及无用户数据检查通过；解压后的桌面端与 MCP 在隔离 live 库完成 SDK 读取、受控写入、幂等、修订冲突和回读。
+- BaoCode 使用公开包内 MCP 对隔离任务完成真实宿主读取、受控写入、相同请求重放与回读；没有提交人工验收。
+- 包内桌面 EXE 在独立 test profile 中完成主流程、原生备份/恢复和重启回读；1.1.0 → 1.2.0 同结构隔离演练核对了代表性合成项目。这些均为技术检查，不等于用户本人验收。
 
 ## 未覆盖与发布边界
 
 - 用户本人尚未验收；BaoCode 宿主逐次写入授权弹窗未出现，未验证其交互。不得据此承诺所有宿主会询问。
 - 尚未验证跨机器使用、全部升级/回退场景或正式用户数据；1.1.0 升级只核对了代表性合成项目。
 - Git 历史修复后，本机默认并行 Rust 测试曾出现 AI worker 超时；串行全量和远程默认 CI 后续通过，超时根因尚未确认。
-- 版本仍未签名、未打公开标签、未上传 Release。正式发布、合并发布准备改动和上传附件均需单独授权。
+- 程序未签名；没有安装器、自动更新或云同步。

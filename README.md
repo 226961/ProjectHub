@@ -2,7 +2,7 @@
 
 本地优先的个人项目管理与交接记录桌面应用。它记录项目目标、阶段、任务、需求池和当前主线，保存不可变的交接快照，并把“执行 / 验证 / 人工验收”分开登记。工具不会自动运行 AI、不会替用户验收，也不提供云端同步。
 
-当前公开版本：`v1.0.0`。源码、验证范围和 Windows 免安装包说明见 [v1.0.0 发布说明](docs/Release说明-v1.0.0.md)。源码已进入 `1.2.0` 开发，尚未公开发布；详见 [v1.2.0 候选说明](docs/Release说明-v1.2.0.md)。1.1.0 的历史本地候选见 [v1.1.0 本地发布说明](docs/Release说明-v1.1.0.md)（未上传、非公开版本）。
+当前公开版本：`v1.2.0`。[下载 Windows 免安装包及校验文件](https://github.com/226961/ProjectHub/releases/tag/v1.2.0)，使用方式、验证范围和限制见 [v1.2.0 发布说明](docs/Release说明-v1.2.0.md)。历史版本见 [v1.0.0 发布说明](docs/Release说明-v1.0.0.md)和 [v1.1.0 本地发布说明](docs/Release说明-v1.1.0.md)（1.1.0 未公开发布）。
 
 ## 架构与 AI 能力（Eval v3）
 
@@ -42,7 +42,7 @@ flowchart LR
 
 ### 方式 A：使用已发布构建包（推荐）
 
-1. 若本仓库 GitHub Releases 已提供附件，下载对应版本的 Windows x64 构建包；尚无附件时请按下节从源码构建。
+1. 从 [v1.2.0 GitHub Release](https://github.com/226961/ProjectHub/releases/tag/v1.2.0) 下载 Windows x64 免安装包及 SHA-256 校验文件，按[发布说明](docs/Release说明-v1.2.0.md)校验 ZIP。
 2. 解压完整 `ProjectHub` 目录，保持其中 `release/` 结构。配套入口与源码仓库均统一指向 `release/tauri-v<版本>/ProjectHubTauri.exe`。
 3. 双击根目录的 `启动 ProjectHub.cmd`。脚本固定使用 `live` 数据模式，程序缺失时停止，不回退历史版本。
 

@@ -1,10 +1,10 @@
 # Project Hub v1.0.0
 
-这是 Project Hub 首个本地发布版本。当前已完成本地发布准备，源码基线由本地 Git tag `v1.0.0` 标记；GitHub Release 附件尚未上传。本文档、源码标签和 ZIP 校验值构成当前交付记录。
+这是 Project Hub v1.0.0 的历史本地交付记录，源码基线由当时的本地 Git tag `v1.0.0` 标记；该版本没有 GitHub Release 附件。当前公开版本见 [v1.2.0 发布说明](Release说明-v1.2.0.md)。
 
 ## 下载
 
-下载 `ProjectHub-1.0.0-windows-x64.zip`，同时下载同名 `.sha256` 文件。
+该版本未提供公开下载。以下信息用于校验已有的本地 `ProjectHub-1.0.0-windows-x64.zip`。
 
 Windows PowerShell 校验：
 
