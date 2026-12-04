@@ -2,7 +2,7 @@
 
 本地优先的个人项目管理与交接记录桌面应用。它记录项目目标、阶段、任务、需求池和当前主线，保存不可变的交接快照，并把“执行 / 验证 / 人工验收”分开登记。工具不会自动运行 AI、不会替用户验收，也不提供云端同步。
 
-当前公开版本：`v1.2.0`。[下载 Windows 免安装包及校验文件](https://github.com/226961/ProjectHub/releases/tag/v1.2.0)，使用方式、验证范围和限制见 [v1.2.0 发布说明](docs/Release说明-v1.2.0.md)。历史版本见 [v1.0.0 发布说明](docs/Release说明-v1.0.0.md)和 [v1.1.0 本地发布说明](docs/Release说明-v1.1.0.md)（1.1.0 未公开发布）。
+当前公开版本：`v1.2.0`。[下载 Windows 免安装包及校验文件](https://github.com/226961/ProjectHub/releases/tag/v1.2.0)，使用方式、验证范围和限制见 [v1.2.0 发布说明](docs/Release说明-v1.2.0.md)。当前源码为尚未发布的 `v1.3.0` 候选版，范围见 [v1.3.0 候选说明](docs/Release说明-v1.3.0.md)。历史版本见 [v1.0.0 发布说明](docs/Release说明-v1.0.0.md)和 [v1.1.0 本地发布说明](docs/Release说明-v1.1.0.md)（1.1.0 未公开发布）。
 
 ## 架构与 AI 能力（Eval v3）
 
@@ -55,7 +55,7 @@ flowchart LR
 1. 安装 Node.js 24、npm 11、Rust 工具链、WebView2 和 Python 3.11+。
 2. 安装依赖：`npm ci`，并在 `python/` 同步 Python 环境：`uv sync --directory python --locked`。
 3. 类型检查：`npm run typecheck`
-4. 构建候选程序：`npm run build`。该命令执行类型检查、Vite 和 Rust release 构建，输出到 `release/tauri-v<版本号>-candidate/`（当前源码为 `tauri-v1.2.0-candidate/`），不替换日常正式包。
+4. 构建候选程序：`npm run build`。该命令执行类型检查、Vite 和 Rust release 构建，输出到 `release/tauri-v<版本号>-candidate/`（当前源码为 `tauri-v1.3.0-candidate/`），不替换日常正式包。
 5. 试用候选：`npm run tauri:candidate`
 
 开发模式用 `npm run dev`，数据目录为 `data/tauri/dev`。所有数据都写在工程根的 `data/tauri/` 下，`live`、`candidate`、`dev` 互相隔离；该目录已被 Git 忽略，不会上传。
