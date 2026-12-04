@@ -16,6 +16,7 @@ struct GuardCommand {
     release_version: Option<String>,
     executable_sha256: Option<String>,
     cli_sha256: Option<String>,
+    mcp_sha256: Option<String>,
     launcher_sha256: Option<String>,
 }
 
@@ -73,6 +74,7 @@ pub fn run(root: &Path, operation: &str) -> AppResult<()> {
         let hashes = crate::release_switch::ReleaseHashes {
             executable: command.executable_sha256.ok_or_else(|| AppError::invalid("缺少程序摘要"))?,
             cli: command.cli_sha256.ok_or_else(|| AppError::invalid("缺少 CLI 摘要"))?,
+            mcp: command.mcp_sha256.ok_or_else(|| AppError::invalid("缺少 MCP 摘要"))?,
             launcher: command.launcher_sha256.ok_or_else(|| AppError::invalid("缺少启动器摘要"))?,
         };
         let version = command.release_version.ok_or_else(|| AppError::invalid("缺少发布版本"))?;

@@ -45,10 +45,10 @@ it('提交确认缺失时按结果未知处理，不自动重试',async()=>{
  child.stdout.write(JSON.stringify({version:1,operation,status:'ready',schema_version:12,snapshot:'isolated'})+'\n')
  const guard=await pending
  let input='';child.stdin.on('data',(bytes:Buffer)=>{input+=bytes.toString()})
- const result=guard.commit({releaseVersion:'1.1.0',executableSha256:'a',cliSha256:'b',launcherSha256:'c'})
+ const result=guard.commit({releaseVersion:'1.1.0',executableSha256:'a',cliSha256:'b',mcpSha256:'m',launcherSha256:'c'})
  child.exitCode=1;child.emit('close',1,null)
  await expect(result).rejects.toThrow('结果未知')
- expect(JSON.parse(input).action).toBe('commit')
+ expect(JSON.parse(input)).toMatchObject({action:'commit',mcp_sha256:'m'})
  await expect(guard.commit({})).rejects.toThrow()
 })
 

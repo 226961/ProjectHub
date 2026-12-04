@@ -48,10 +48,10 @@ export async function startReleaseGuard(executable,root,operation,{spawnProcess=
    if(outcome.code!==0||!aborted||protocolError)throw new Error(`发布守卫取消失败：${outcome.code??outcome.signal??outcome.error} ${protocolError??''} ${stderr}`)
   },
   /** 提交后若没有确认且正常退出，状态一律视为未知；调用者必须核对现场，不得自动重试。 */
-  async commit({releaseVersion,executableSha256,cliSha256,launcherSha256}){
+  async commit({releaseVersion,executableSha256,cliSha256,mcpSha256,launcherSha256}){
    if(child.exitCode!==null||child.signalCode!==null||action)throw new Error('发布守卫已退出或指令已发送')
    action='commit'
-   child.stdin.end(JSON.stringify({version:1,operation,action,release_version:releaseVersion,executable_sha256:executableSha256,cli_sha256:cliSha256,launcher_sha256:launcherSha256})+'\n')
+   child.stdin.end(JSON.stringify({version:1,operation,action,release_version:releaseVersion,executable_sha256:executableSha256,cli_sha256:cliSha256,mcp_sha256:mcpSha256,launcher_sha256:launcherSha256})+'\n')
    let exitTimer
    try{
     const outcome=await Promise.race([exited,new Promise((_,reject)=>{exitTimer=setTimeout(()=>reject(new Error('等待切换确认超时')),timeout)})])

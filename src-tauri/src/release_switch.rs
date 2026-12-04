@@ -7,6 +7,7 @@ use uuid::Uuid;
 pub struct ReleaseHashes {
     pub executable: String,
     pub cli: String,
+    pub mcp: String,
     pub launcher: String,
 }
 
@@ -52,7 +53,8 @@ pub(crate) fn commit(root: &Path, operation: Uuid, version: &str, hashes: &Relea
     }
     let executable = stage.join("ProjectHubTauri.exe");
     let cli = stage.join("projecthub-cli.exe");
-    if hash_file(&executable)? != hashes.executable || hash_file(&cli)? != hashes.cli {
+    let mcp = stage.join("projecthub-mcp.exe");
+    if hash_file(&executable)? != hashes.executable || hash_file(&cli)? != hashes.cli || hash_file(&mcp)? != hashes.mcp {
         return Err(AppError::storage("暂存程序校验失败，旧入口未切换"));
     }
     let launcher = root.join("启动 ProjectHub.cmd");

@@ -68,6 +68,7 @@ async function releaseCandidateToLive() {
   if (process.platform !== 'win32') throw new Error('正式发布仅支持 Windows。')
   await access(executable)
   await access(candidateCli)
+  await access(candidateMcp)
   const launcher = join(root, '启动 ProjectHub.cmd')
   await access(launcher)
   if (existsSync(liveDir)) throw new Error(`正式版本目录已存在，拒绝覆盖：${liveDir}`)
@@ -76,12 +77,14 @@ async function releaseCandidateToLive() {
   await ensureProjectHubNotRunning()
   const executableSha256 = await sha256File(executable)
   const cliSha256 = await sha256File(candidateCli)
+  const mcpSha256 = await sha256File(candidateMcp)
   const launcherSha256 = await sha256File(launcher)
   const operation = randomUUID()
   const stage = join(root, 'release', `.stage-${operation}`)
   await mkdir(stage)
   await copyFile(executable, join(stage, 'ProjectHubTauri.exe'), constants.COPYFILE_EXCL)
   await copyFile(candidateCli, join(stage, 'projecthub-cli.exe'), constants.COPYFILE_EXCL)
+  await copyFile(candidateMcp, join(stage, 'projecthub-mcp.exe'), constants.COPYFILE_EXCL)
   const { startReleaseGuard } = await import('./lib/release-guard.mjs')
   let guard
   try {
@@ -96,13 +99,14 @@ async function releaseCandidateToLive() {
     await guard.abort().catch(abortError => { error.message += `；守卫取消也失败：${abortError.message}` })
     throw new Error(`${error.message}；正式入口未切换，快照保留在 ${guard.ready.snapshot}`)
   }
-  const committed = await guard.commit({ releaseVersion: version, executableSha256, cliSha256, launcherSha256 })
+  const committed = await guard.commit({ releaseVersion: version, executableSha256, cliSha256, mcpSha256, launcherSha256 })
   console.log(JSON.stringify({
     promoted: true,
     version,
     liveDirectory: committed.directory,
     sha256: executableSha256,
     cliSha256,
+    mcpSha256,
     schemaVersionAtSnapshot: guard.ready.schema_version,
     databaseSnapshot: guard.ready.snapshot,
     previousLauncherBackup: join(dirname(guard.ready.snapshot), '启动 ProjectHub.cmd.backup'),

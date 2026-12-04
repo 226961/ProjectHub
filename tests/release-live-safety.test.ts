@@ -9,7 +9,7 @@ const guardCli=resolve('artifacts/tmp/tauri/target/debug/projecthub-cli.exe')
 const windows=process.platform==='win32'
 
 /** 组装隔离发布根：真实候选 CLI、合成桌面程序、当前结构 live 库和旧启动器。 */
-async function releaseRoot(){
+async function releaseRoot({includeMcp=true}:{includeMcp?:boolean}={}){
  expect(existsSync(guardCli),'需先执行 npm run test:rust 构建调试 CLI').toBe(true)
  const parent=resolve('artifacts/tmp/tauri/release-safety-tests')
  await mkdir(parent,{recursive:true})
@@ -21,6 +21,7 @@ async function releaseRoot(){
  const candidate=join(root,'release/tauri-v1.1.0-candidate')
  await mkdir(candidate,{recursive:true})
  await writeFile(join(candidate,'ProjectHubTauri.exe'),'synthetic desktop')
+ if(includeMcp)await writeFile(join(candidate,'projecthub-mcp.exe'),'synthetic mcp')
  await copyFile(guardCli,join(candidate,'projecthub-cli.exe'))
  const created=spawnSync(guardCli,['--projecthub-root',root,'--profile','dev','system:status'],{encoding:'utf8',timeout:30000})
  expect(created.status,created.stdout+created.stderr).toBe(0)
@@ -42,11 +43,21 @@ it.runIf(windows)('锁内快照后提交版本目录并切换启动器，保留�
  const report=JSON.parse(result.stdout)
  expect(report.promoted).toBe(true)
  expect(await readFile(join(root,'release/tauri-v1.1.0/ProjectHubTauri.exe'),'utf8')).toBe('synthetic desktop')
+ expect(await readFile(join(root,'release/tauri-v1.1.0/projecthub-mcp.exe'),'utf8')).toBe('synthetic mcp')
  expect(await readFile(join(root,'启动 ProjectHub.cmd'),'utf8')).toContain('release\\tauri-v1.1.0\\ProjectHubTauri.exe')
  expect(await readFile(report.previousLauncherBackup,'utf8')).toBe('original launcher')
  expect(existsSync(report.databaseSnapshot)).toBe(true)
  expect(await readFile(database)).toEqual(before)
  expect((await readdir(join(root,'release'))).filter(name=>name.startsWith('.stage-'))).toEqual([])
+},180000)
+
+it.runIf(windows)('缺少候选 MCP 时拒绝切换并保留旧入口',async()=>{
+ const root=await releaseRoot({includeMcp:false})
+ const result=release(root)
+ expect(result.status).toBe(1)
+ expect(await readFile(join(root,'启动 ProjectHub.cmd'),'utf8')).toBe('original launcher')
+ expect(existsSync(join(root,'release/tauri-v1.1.0'))).toBe(false)
+ expect(existsSync(join(root,'data/backups'))).toBe(false)
 },180000)
 
 it.runIf(windows)('目标版本已存在时拒绝发布，不创建快照也不改启动器',async()=>{

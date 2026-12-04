@@ -65,11 +65,11 @@ fn switch_fixture() -> (TempDir, String, std::process::Child, BufReader<std::pro
     drop(Database::open(&live.join("project-hub.sqlite")).unwrap());
     let operation = uuid::Uuid::new_v4().to_string();
     let stage = dir.path().join("release").join(format!(".stage-{operation}"));fs::create_dir_all(&stage).unwrap();
-    let exe = b"synthetic desktop";let cli = b"synthetic cli";let launcher = b"original launcher";
-    fs::write(stage.join("ProjectHubTauri.exe"), exe).unwrap();fs::write(stage.join("projecthub-cli.exe"), cli).unwrap();
+    let exe = b"synthetic desktop";let cli = b"synthetic cli";let mcp = b"synthetic mcp";let launcher = b"original launcher";
+    fs::write(stage.join("ProjectHubTauri.exe"), exe).unwrap();fs::write(stage.join("projecthub-cli.exe"), cli).unwrap();fs::write(stage.join("projecthub-mcp.exe"), mcp).unwrap();
     fs::write(dir.path().join("启动 ProjectHub.cmd"), launcher).unwrap();
     let hash = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
-    let cmd = serde_json::json!({"version":1,"operation":operation,"action":"commit","release_version":"1.1.0","executable_sha256":hash(exe),"cli_sha256":hash(cli),"launcher_sha256":hash(launcher)});
+    let cmd = serde_json::json!({"version":1,"operation":operation,"action":"commit","release_version":"1.1.0","executable_sha256":hash(exe),"cli_sha256":hash(cli),"mcp_sha256":hash(mcp),"launcher_sha256":hash(launcher)});
     let (child, output) = start_guard(dir.path(), &operation);
     (dir, operation, child, output, cmd)
 }
@@ -84,6 +84,7 @@ fn child_guard_commits_without_overwriting_and_archives_launcher() {
     let response: serde_json::Value = serde_json::from_str(&line).unwrap();
     assert_eq!(response["status"], "committed");assert!(child.wait().unwrap().success());
     assert_eq!(fs::read(dir.path().join("release/tauri-v1.1.0/ProjectHubTauri.exe")).unwrap(), b"synthetic desktop");
+    assert_eq!(fs::read(dir.path().join("release/tauri-v1.1.0/projecthub-mcp.exe")).unwrap(), b"synthetic mcp");
     assert_eq!(fs::read(dir.path().join(format!("data/backups/release-{operation}/启动 ProjectHub.cmd.backup"))).unwrap(), b"original launcher");
     assert!(fs::read_to_string(dir.path().join("启动 ProjectHub.cmd")).unwrap().contains("tauri-v1.1.0"));
 }
@@ -104,11 +105,13 @@ fn child_guard_does_not_overwrite_existing_release() {
 #[test]
 #[cfg(windows)]
 fn child_guard_rejects_tampered_stage_or_launcher() {
-    for tamper in ["stage", "launcher"] {
+    for tamper in ["stage", "mcp", "launcher"] {
         let (dir, operation, mut child, _output, command) = switch_fixture();
         let launcher = dir.path().join("启动 ProjectHub.cmd");
         if tamper == "stage" {
             fs::write(dir.path().join(format!("release/.stage-{operation}/ProjectHubTauri.exe")), b"tampered").unwrap();
+        } else if tamper == "mcp" {
+            fs::write(dir.path().join(format!("release/.stage-{operation}/projecthub-mcp.exe")), b"tampered mcp").unwrap();
         } else {
             fs::write(&launcher, b"changed launcher").unwrap();
         }
@@ -116,7 +119,7 @@ fn child_guard_rejects_tampered_stage_or_launcher() {
         assert!(!child.wait().unwrap().success(), "{tamper}");
         assert!(!dir.path().join("release/tauri-v1.1.0").exists(), "{tamper}");
         assert!(dir.path().join(format!("release/.stage-{operation}")).exists(), "{tamper}");
-        let expected: &[u8] = if tamper == "stage" { b"original launcher" } else { b"changed launcher" };
+        let expected: &[u8] = if tamper == "launcher" { b"changed launcher" } else { b"original launcher" };
         assert_eq!(fs::read(&launcher).unwrap(), expected, "{tamper}");
         let file = dir.path().join("data/tauri/live/project-hub.sqlite");
         assert!(acquire_db_lock(&file, LockMode::Shared, Duration::from_millis(100)).is_ok(), "{tamper}");
