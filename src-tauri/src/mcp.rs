@@ -95,6 +95,45 @@ impl Server {
                         &["project_id"]
                     }
                     "flow_detail" | "flow_draft" => &["project_id", "task_id"],
+                    "projects_save" => &["request_id", "id", "expected_revision", "data"],
+                    "phases_save" => &[
+                        "request_id",
+                        "project_id",
+                        "id",
+                        "expected_revision",
+                        "data",
+                        "reason",
+                    ],
+                    "tasks_save" => &[
+                        "request_id",
+                        "project_id",
+                        "id",
+                        "expected_revision",
+                        "data",
+                        "reason",
+                        "impact_confirmed",
+                        "reopen_confirmed",
+                        "reopen_reason",
+                    ],
+                    "tasks_transition" => &[
+                        "request_id",
+                        "project_id",
+                        "task_id",
+                        "expected_revision",
+                        "status",
+                        "reason",
+                        "reopen_confirmed",
+                        "reopen_reason",
+                    ],
+                    "projects_set_mainline" => &[
+                        "request_id",
+                        "project_id",
+                        "expected_revision",
+                        "phase_id",
+                        "task_id",
+                        "reason",
+                    ],
+                    "memory_save" => &["request_id", "project_id", "expected_revision", "data"],
                     "flow_record" => &[
                         "project_id",
                         "task_id",
@@ -113,18 +152,51 @@ impl Server {
                     return Some(rpc_error(id, -32602, "工具参数包含未声明字段"));
                 }
                 if !matches!(name, "projects_list" | "history_pending_acceptance") {
-                    let required = if name == "flow_detail" || name == "flow_draft" {
-                        &["project_id", "task_id"][..]
-                    } else if name == "flow_record" {
-                        &["project_id", "task_id", "request_id", "expected_revision"][..]
-                    } else {
-                        &["project_id"][..]
+                    let required: &[&str] = match name {
+                        "flow_detail" | "flow_draft" => &["project_id", "task_id"],
+                        "flow_record" => {
+                            &["project_id", "task_id", "request_id", "expected_revision"]
+                        }
+                        "projects_save" => &["request_id", "data"],
+                        "phases_save" | "tasks_save" | "memory_save" => {
+                            &["request_id", "project_id", "data"]
+                        }
+                        "tasks_transition" => &[
+                            "request_id",
+                            "project_id",
+                            "task_id",
+                            "expected_revision",
+                            "status",
+                        ],
+                        "projects_set_mainline" => &[
+                            "request_id",
+                            "project_id",
+                            "expected_revision",
+                            "phase_id",
+                            "task_id",
+                            "reason",
+                        ],
+                        _ => &["project_id"],
                     };
                     if !input
                         .as_object()
                         .is_some_and(|map| required.iter().all(|key| map.contains_key(*key)))
                     {
                         return Some(rpc_error(id, -32602, "缺少工具必填参数"));
+                    }
+                }
+                // 新建不带标识与修订；编辑须同时提供，防止漏掉 ID 时误建记录。
+                if matches!(name, "projects_save" | "phases_save" | "tasks_save") {
+                    let has_id = input.get("id").is_some_and(|value| !value.is_null());
+                    let has_revision = input
+                        .get("expected_revision")
+                        .is_some_and(|value| !value.is_null());
+                    if has_id != has_revision {
+                        return Some(rpc_error(
+                            id,
+                            -32602,
+                            "编辑须同时提供 id 和 expected_revision；新建时均不提供",
+                        ));
                     }
                 }
                 let input = if name == "projects_list" {
@@ -154,8 +226,18 @@ impl Server {
     fn execute(&self, channel: &str, input: Value) -> Result<Value, AppError> {
         cli::enforce_policy(channel, &input)?;
         self.paths.check_existing_data_dir()?;
-        let database =
-            Database::open_current(&self.paths.database_path(), channel == "flow:record")?;
+        // 写频道必须显式列出；只读工具继续使用只读数据库连接。
+        let writable = matches!(
+            channel,
+            "flow:record"
+                | "projects:save"
+                | "projects:save-phase"
+                | "projects:save-task"
+                | "projects:task-transition"
+                | "projects:mainline"
+                | "memory:save"
+        );
+        let database = Database::open_current(&self.paths.database_path(), writable)?;
         let mut service = Service::new(database);
         cli::execute_on_service(&mut service, channel, input)
     }
@@ -221,6 +303,28 @@ impl Server {
             ),
         ];
         if self.allow_write {
+            // 保存工具沿用后端整包语义，编辑前必须读取并携带需要保留的字段。
+            tools.push(tool("projects_save", "创建或编辑项目；data 整包替换，编辑前读取并保留未改字段，编辑时使用项目修订号", json!({
+                "request_id":id_schema(), "id":{"type":["string","null"],"format":"uuid"}, "expected_revision":{"type":["integer","null"],"minimum":1},
+                "data":{"type":"object","properties":{"name":{"type":"string"},"directory":{"type":["string","null"]},"goal":{"type":"string"},"tech_stack":{"type":"string"},"version":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"priority":{"type":"integer","minimum":0,"maximum":2}},"required":["name"],"additionalProperties":false}
+            }), &["request_id","data"], false));
+            tools.push(tool("phases_save", "创建或编辑阶段；data 整包替换，编辑时使用阶段修订号；新建时根据已有阶段明确填写 position", json!({
+                "request_id":id_schema(),"project_id":id_schema(),"id":{"type":["string","null"],"format":"uuid"},"expected_revision":{"type":["integer","null"],"minimum":1},"reason":{"type":"string"},
+                "data":{"type":"object","properties":{"name":{"type":"string"},"goal":{"type":"string"},"position":{"type":"integer","minimum":0,"description":"阶段排序位置，省略默认 0；追加阶段请根据已有阶段的最大 position 指定更大的值"}},"required":["name"],"additionalProperties":false}
+            }), &["request_id","project_id","data"], false));
+            tools.push(tool("tasks_save", "创建或编辑任务；data 整包替换，编辑时使用任务修订号；正文变化须确认影响", json!({
+                "request_id":id_schema(),"project_id":id_schema(),"id":{"type":["string","null"],"format":"uuid"},"expected_revision":{"type":["integer","null"],"minimum":1},"reason":{"type":"string"},"impact_confirmed":{"type":"boolean"},"reopen_confirmed":{"type":"boolean"},"reopen_reason":{"type":"string"},
+                "data":{"type":"object","properties":{"title":{"type":"string"},"description":{"type":"string"},"scope":{"type":"string"},"non_goals":{"type":"string"},"acceptance":{"type":"string"},"phase_id":{"type":["string","null"],"format":"uuid"},"priority":{"type":"integer","minimum":0,"maximum":2}},"required":["title"],"additionalProperties":false}
+            }), &["request_id","project_id","data"], false));
+            tools.push(tool("tasks_transition", "推进任务状态；完成态由执行、验证和人工验收规则决定，阻塞需填写原因", json!({
+                "request_id":id_schema(),"project_id":id_schema(),"task_id":id_schema(),"expected_revision":{"type":"integer","minimum":1},"status":{"type":"string","enum":["PLANNED","IN_PROGRESS","BLOCKED","RESUME","DEFERRED","CANCELLED"]},"reason":{"type":"string"},"reopen_confirmed":{"type":"boolean"},"reopen_reason":{"type":"string"}
+            }), &["request_id","project_id","task_id","expected_revision","status"], false));
+            tools.push(tool("projects_set_mainline", "设置当前阶段和关注任务；使用项目修订号并填写原因", json!({
+                "request_id":id_schema(),"project_id":id_schema(),"expected_revision":{"type":"integer","minimum":1},"phase_id":{"type":["string","null"],"format":"uuid"},"task_id":{"type":["string","null"],"format":"uuid"},"reason":{"type":"string"}
+            }), &["request_id","project_id","expected_revision","phase_id","task_id","reason"], false));
+            tools.push(tool("memory_save", "保存项目记忆；data 整包替换，先读取并保留未改字段；已有记忆使用记忆修订号", json!({
+                "request_id":id_schema(),"project_id":id_schema(),"expected_revision":{"type":["integer","null"],"minimum":1},"data":{"type":"object","properties":{"constraints":{"type":"string"},"key_directories":{"type":"string"},"run_entry":{"type":"string"},"data_location":{"type":"string"},"next_step":{"type":"string"}},"additionalProperties":false}
+            }), &["request_id","project_id","data"], false));
             tools.push(tool("flow_record", "登记执行或验证证据；绝不提交人工验收。需原请求 ID 和预期修订号", json!({
                 "project_id": id_schema(), "task_id": id_schema(), "request_id": id_schema(),
                 "expected_revision": {"type":"integer", "minimum":1},
@@ -253,7 +357,7 @@ fn key_schema() -> Value {
     json!({"project_id": id_schema(), "task_id": id_schema()})
 }
 
-/// 构造工具定义与只读注解，禁止 MCP 客户端误认为无副作用的写入工具。
+/// 构造工具定义；整包覆盖及状态调整可能破坏已有内容，显式提示客户端。
 fn tool(
     name: &str,
     description: &str,
@@ -261,9 +365,18 @@ fn tool(
     required: &[&str],
     read_only: bool,
 ) -> Value {
+    let destructive = matches!(
+        name,
+        "projects_save"
+            | "phases_save"
+            | "tasks_save"
+            | "tasks_transition"
+            | "projects_set_mainline"
+            | "memory_save"
+    );
     json!({"name": name, "description": description,
         "inputSchema": {"type":"object", "properties":properties, "required":required, "additionalProperties":false},
-        "annotations": {"readOnlyHint":read_only, "destructiveHint":false}})
+        "annotations": {"readOnlyHint":read_only, "destructiveHint":destructive}})
 }
 
 /// 静态映射受限工具到已有业务频道，绝不允许调用方传任意 channel。
@@ -278,6 +391,12 @@ fn tool_channel(name: &str, allow_write: bool) -> Option<&'static str> {
         "decisions_list" => Some("decisions:list"),
         "history_pending_acceptance" => Some("history:pending-acceptance"),
         "flow_record" if allow_write => Some("flow:record"),
+        "projects_save" if allow_write => Some("projects:save"),
+        "phases_save" if allow_write => Some("projects:save-phase"),
+        "tasks_save" if allow_write => Some("projects:save-task"),
+        "tasks_transition" if allow_write => Some("projects:task-transition"),
+        "projects_set_mainline" if allow_write => Some("projects:mainline"),
+        "memory_save" if allow_write => Some("memory:save"),
         _ => None,
     }
 }
