@@ -205,11 +205,11 @@ pub fn retrieve_context(root: &Path, service_lock: &Mutex<Service>, raw: Value) 
 
 /// 分派桌面端原生交互与只读 Git 命令。
 /// 原生文件/目录弹窗、系统确认框、剪贴板写入以及外部 Git 子进程全部在数据库互斥锁外执行，
-/// 避免弹窗等待或外部进程期间阻塞其他 IPC 请求；数据库读写仍在短持锁内完成。
+/// 避免弹窗等待或外部进程期间阻塞其他 IPC 请求；运行路径用于校验导出位置。
 pub fn dispatch(
     window: &tauri::WebviewWindow,
     app: &tauri::AppHandle,
-    root: &Path,
+    paths: &project_hub_core::paths::RuntimePaths,
     service_lock: &Mutex<Service>,
     channel: &str,
     input: &Value,
@@ -265,7 +265,7 @@ pub fn dispatch(
                         .into_path()
                         .map_err(|e| AppError::storage(e.to_string()))?;
                     use std::io::Write;
-                    project_hub_core::paths::validate_export_format(root, &path, extension)?;
+                    paths.validate_desktop_export(&path, extension)?;
                     let content = payload["content"]
                         .as_str()
                         .ok_or_else(|| AppError::storage("导出正文损坏。"))?;
@@ -362,7 +362,7 @@ pub fn dispatch(
                         let path = path
                             .into_path()
                             .map_err(|e| AppError::storage(e.to_string()))?;
-                        project_hub_core::paths::validate_export(root, &path)?;
+                        paths.validate_desktop_export(&path, "md")?;
                         use std::io::Write;
                         let mut file = std::fs::OpenOptions::new()
                             .write(true)
@@ -491,7 +491,7 @@ pub fn dispatch(
                         .into_path()
                         .map_err(|e| AppError::storage(e.to_string()))?;
                     use std::io::Write;
-                    project_hub_core::paths::validate_export(root, &path)?;
+                    paths.validate_desktop_export(&path, "md")?;
                     let mut file = std::fs::OpenOptions::new()
                         .write(true)
                         .create_new(true)
@@ -744,6 +744,7 @@ pub fn show_busy_close_notice(_: &tauri::Window) {}
 pub fn window_title(profile: &str) -> String {
     match profile {
         "live" => "Project Hub".to_owned(),
+        "installed" => "Project Hub [安装版]".to_owned(),
         "dev" => "Project Hub [开发]".to_owned(),
         "candidate" => "Project Hub [候选]".to_owned(),
         _ => "Project Hub [测试]".to_owned(),

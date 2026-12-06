@@ -20,7 +20,7 @@ struct Backend {
     service: Mutex<Service>,
     ai_slot: Mutex<()>,
     active: AtomicUsize,
-    root: std::path::PathBuf,
+    paths: RuntimePaths,
     _instance_guard: desktop::InstanceGuard,
 }
 struct Active<'a>(&'a AtomicUsize);
@@ -69,18 +69,18 @@ async fn project_hub_invoke(
             return Ok(json!({"appVersion":handle.package_info().version.to_string(),"runtime":"tauri","runtimeVersion":tauri::VERSION,"webviewVersion":tauri::webview_version().ok(),"sqliteVersion":version,"schemaVersion":schema,"databasePath":service.database.file.to_string_lossy(),"packaged":!tauri::is_dev()}));
         }
         if channel == "system:eval-report" {
-            return crate::eval_bridge::get_eval_report(&state.root).map_err(|e| AppError::storage(e));
+            return crate::eval_bridge::get_eval_report(&state.paths.root).map_err(|e| AppError::storage(e));
         }
         if channel == "flow:ai-check" {
             // 单独限制模型并发，不占用业务 Service 锁等待子进程。
             let _slot = state.ai_slot.try_lock().map_err(|_| AppError::new("AI_BUSY", "已有 AI 核对正在进行，请稍后再试；仍可正常保存。"))?;
-            return desktop::check_evidence(&state.root, &state.service, input);
+            return desktop::check_evidence(&state.paths.root, &state.service, input);
         }
         if channel == "context:retrieve" {
             let _slot = state.ai_slot.try_lock().map_err(|_| AppError::new("AI_BUSY", "已有 AI 检索正在进行，请稍后再试。"))?;
-            return desktop::retrieve_context(&state.root, &state.service, input);
+            return desktop::retrieve_context(&state.paths.root, &state.service, input);
         }
-        if let Some(value)=desktop::dispatch(&window,&handle,&state.root,&state.service,&channel,&input)? {return Ok(value);}
+        if let Some(value)=desktop::dispatch(&window,&handle,&state.paths,&state.service,&channel,&input)? {return Ok(value);}
         let mut service=state.service.lock().map_err(|_|AppError::storage("数据库连接状态异常，请退出后重试"))?;
         service.dispatch(&channel,input)
     }).await;
@@ -105,9 +105,10 @@ fn main() {
         std::process::exit(1);
     }
 }
+/// 启动桌面与单实例窗口；安装构建仅在没有参数时选择用户安装库。
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let (paths, _test_mode) = RuntimePaths::from_args(std::env::args().skip(1))?;
-    let title = desktop::window_title(&paths.profile);
+    let paths = RuntimePaths::for_desktop(std::env::args().skip(1))?;
+    let title = desktop::window_title(if paths.installed { "installed" } else { &paths.profile });
     // 按数据目录（根路径 + profile）隔离单实例锁，避免正式版挡住开发、候选或隔离测试实例。
     let Some(instance_guard) = desktop::acquire_instance_lock(&paths.instance_lock_key())? else {
         desktop::focus_existing_window(&title);
@@ -124,7 +125,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 service: Mutex::new(Service::new(database)),
                 ai_slot: Mutex::new(()),
                 active: AtomicUsize::new(0),
-                root: paths.root.clone(),
+                paths: paths.clone(),
                 _instance_guard: instance_guard,
             });
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))

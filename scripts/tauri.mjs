@@ -2,7 +2,7 @@ import { spawn, execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
 import { constants, existsSync } from 'node:fs'
-import { copyFile, mkdir, access, readFile } from 'node:fs/promises'
+import { copyFile, mkdir, access, readFile, readdir, mkdtemp } from 'node:fs/promises'
 import { dirname, resolve, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -17,9 +17,9 @@ const candidateMcp = join(candidateDir, 'projecthub-mcp.exe')
 const liveDir = join(root, `release/tauri-v${version}`)
 const liveCli = join(liveDir, 'projecthub-cli.exe')
 
-async function run(command, args, cwd = root) {
+async function run(command, args, cwd = root, env = process.env) {
   return new Promise((resolveRun, reject) => {
-    const child = spawn(command, args, { cwd, stdio: 'inherit', windowsHide: true })
+    const child = spawn(command, args, { cwd, env, stdio: 'inherit', windowsHide: true })
     child.once('error', reject)
     child.once('exit', (code, signal) => code === 0 ? resolveRun() : reject(new Error(`${command} exited ${code ?? signal}`)))
   })
@@ -113,11 +113,37 @@ async function releaseCandidateToLive() {
   }, null, 2))
 }
 
+/** 检查并生成桌面前端，便携和安装候选共用同一个构建入口。 */
+async function buildFrontend() {
+  await run(process.execPath, ['node_modules/typescript/bin/tsc', '--noEmit'])
+  const { build } = await import('vite')
+  await build({ configFile: join(root, 'vite.config.ts') })
+}
+
+/** 在独立 Cargo 目录生成安装候选，并保留每次候选的独立副本和摘要。 */
+async function buildInstaller() {
+  if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('安装候选需要 Windows x64。')
+  const targetDir = join(root, 'artifacts/tmp/tauri/installer-target')
+  const target = 'x86_64-pc-windows-msvc'
+  await buildFrontend()
+  await run(process.execPath, [
+    'node_modules/@tauri-apps/cli/tauri.js', 'build', '--ci', '--no-sign',
+    '--config', join(root, 'src-tauri/tauri.installer.conf.json'), '--target', target,
+    '--features', 'desktop,nsis-installed', '--', '--locked', '--no-default-features',
+  ], root, { ...process.env, CARGO_TARGET_DIR: targetDir })
+  const bundleDir = join(targetDir, target, 'release/bundle/nsis')
+  const installer = (await readdir(bundleDir)).find(name => name.endsWith('-setup.exe') && name.includes(`_${version}_`))
+  if (!installer) throw new Error(`未找到 ${version} NSIS 安装候选。`)
+  const outputRoot = join(root, 'release/installer')
+  await mkdir(outputRoot, { recursive: true })
+  const output = join(await mkdtemp(join(outputRoot, `ProjectHub-${version}-`)), installer)
+  await copyFile(join(bundleDir, installer), output, constants.COPYFILE_EXCL)
+  console.log(JSON.stringify({ installer: output, sha256: await sha256File(output) }, null, 2))
+}
+
 try {
   if (mode === 'build') {
-    await run(process.execPath, ['node_modules/typescript/bin/tsc', '--noEmit'])
-    const { build } = await import('vite')
-    await build({ configFile: join(root, 'vite.config.ts') })
+    await buildFrontend()
     await run('cargo', ['build', '--locked', '--release', '--features', 'custom-protocol', '--bin', 'ProjectHubTauri', '--bin', 'projecthub-cli', '--bin', 'projecthub-mcp'], join(root, 'src-tauri'))
     await mkdir(candidateDir, { recursive: true })
     await copyFile(join(root, 'artifacts/tmp/tauri/target/release/ProjectHubTauri.exe'), executable)
@@ -133,6 +159,8 @@ try {
   } else if (mode === 'portable') {
     const { createPortablePackage } = await import('./lib/portable-package.mjs')
     console.log(JSON.stringify(await createPortablePackage(root), null, 2))
+  } else if (mode === 'installer') {
+    await buildInstaller()
   } else if (mode === 'candidate') {
     await access(executable)
     await run(executable, ['--projecthub-root', root, '--profile', 'candidate'])
@@ -155,6 +183,6 @@ try {
     const finalArgs = hasRoot ? rest : ['--projecthub-root', root, ...rest]
     await run(cliBin, finalArgs, root)
   } else {
-    throw new Error('Usage: node scripts/tauri.mjs <build|dev|candidate|release-live|portable|cli|mcp>')
+    throw new Error('Usage: node scripts/tauri.mjs <build|dev|candidate|release-live|portable|installer|cli|mcp>')
   }
 } catch (error) { console.error(error.message); process.exitCode = 1 }

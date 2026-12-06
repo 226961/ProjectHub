@@ -4,9 +4,13 @@ use project_hub_core::{
     paths::RuntimePaths,
 };
 
-/// 解析 MCP 启动参数：显式根目录/profile，默认只读，写入需 `--allow-write`。
+/// 启动 MCP：安装版无参访问用户库且仅只读；显式路径保留原有写入开关。
 fn startup() -> AppResult<mcp::Server> {
     let mut args = std::env::args().skip(1).peekable();
+    #[cfg(all(windows, feature = "nsis-installed"))]
+    if args.peek().is_none() {
+        return Ok(mcp::Server::new(RuntimePaths::installed()?, false));
+    }
     let mut allow_write = false;
     let mut paths_args = Vec::new();
     while let Some(arg) = args.next() {

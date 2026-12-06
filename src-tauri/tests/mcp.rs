@@ -180,6 +180,39 @@ fn mcp_rejects_access_during_exclusive_maintenance_then_recovers() {
     assert_eq!(recovered["result"]["content"][0]["text"], "[]");
 }
 
+/// 实际无参入口只提供读取工具；此用例只发现工具，不打开或创建用户数据库。
+#[cfg(all(windows, feature = "nsis-installed"))]
+#[test]
+fn installed_mcp_child_defaults_to_read_only() {
+    let temp = tempfile::tempdir().unwrap();
+    let exe = env!("CARGO_BIN_EXE_projecthub-mcp");
+    let mut child = Command::new(exe)
+        .current_dir(temp.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut input = child.stdin.take().unwrap();
+        writeln!(input, "{}", json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}})).unwrap();
+        writeln!(input, "{}", json!({"jsonrpc":"2.0","method":"notifications/initialized"})).unwrap();
+        writeln!(input, "{}", json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let tools = stdout.lines().map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|frame| frame["id"] == 2).unwrap();
+    let names: Vec<_> = tools["result"]["tools"].as_array().unwrap().iter()
+        .map(|tool| tool["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"projects_list"));
+    for name in ["flow_record", "projects_save", "phases_save", "tasks_save", "tasks_transition", "projects_set_mainline", "memory_save"] {
+        assert!(!names.contains(&name));
+    }
+    assert!(!Command::new(exe).current_dir(temp.path()).arg("--allow-write").output().unwrap().status.success());
+}
+
 /// 启动实际 MCP 二进制，按 stdio 发送协议帧，关闭输入后收集所有响应。
 fn run_child(paths: &RuntimePaths, requests: &[Value]) -> Vec<Value> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_projecthub-mcp"))

@@ -2883,6 +2883,7 @@ name = "project-hub-desktop"
 version = "1.3.0"
 dependencies = [
  "chrono",
+ "dirs",
  "rusqlite",
  "serde",
  "serde_json",
