@@ -11,7 +11,8 @@ $OutputEncoding=[Console]::OutputEncoding
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $root=[System.Windows.Automation.AutomationElement]::RootElement
-$deadline=[DateTime]::UtcNow.AddSeconds(15)
+# 原生窗口标题和按钮会分阶段出现；启动后给 WebView/Win32 对话框留出时间。
+$deadline=[DateTime]::UtcNow.AddSeconds(30)
 $dialog=$null
 $windows=@()
 while([DateTime]::UtcNow -lt $deadline) {
@@ -46,13 +47,13 @@ $items=@();foreach($node in $nodes){$current=$node.Current;if(-not $current.IsOf
 if($Action -eq 'inspect'){@{title=$dialog.Current.Name;controls=$items} | ConvertTo-Json -Depth 5;exit 0}
 # 对话框标题可能先于可操作控件出现；每次重新取控件树，限定等待时间，避免把暂态 Pane 误判为按钮。
 function Invoke-Button([string[]]$Names,[string[]]$Ids=@()) {
-  $deadline=[DateTime]::UtcNow.AddSeconds(10)
+  $deadline=[DateTime]::UtcNow.AddSeconds(30)
   while([DateTime]::UtcNow -lt $deadline) {
     $nodes=$dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
     foreach($node in $nodes){$x=$node.Current;if($x.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $x.IsEnabled -and (-not $x.IsOffscreen) -and (($Names -contains $x.Name) -or ($Ids -contains $x.AutomationId))){$pattern=$null;if($node.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$pattern)){$pattern.Invoke();return}}}
     Start-Sleep -Milliseconds 100
   }
-  throw "Expected dialog button not found within 10 seconds: $($Names -join ',')"
+  throw "Expected dialog button not found within 30 seconds: $($Names -join ',')"
 }
 if($Action -eq 'cancel'){Invoke-Button @('取消','取消(C)','Cancel') @('2')}
 elseif($Action -eq 'confirm'){Invoke-Button @('确定','确定(O)','OK') @('1')}
@@ -69,7 +70,7 @@ elseif($Action -eq 'choose'){
     foreach($node in $nodes){$x=$node.Current;$filenamePane=$x.ControlType -eq [System.Windows.Automation.ControlType]::Pane -and $x.AutomationId -eq '1001' -and $x.Name -match '\.(json|md)$';if($x.IsEnabled -and (-not $x.IsOffscreen) -and (($x.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and ($x.AutomationId -eq '1152' -or $x.Name -like '文件名*' -or $x.Name -like '文件夹*' -or $x.Name -like 'File name*' -or $x.Name -like 'Folder*')) -or $filenamePane)){if($node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$fieldPattern)){break}}}
     if(-not $fieldPattern){Start-Sleep -Milliseconds 100}
   }
-  if(-not $fieldPattern){throw "Native selection edit not available within 10 seconds. Discovered: $($items|ConvertTo-Json -Depth 3 -Compress)"}
+  if(-not $fieldPattern){throw "Native selection edit not available within 30 seconds. Discovered: $($items|ConvertTo-Json -Depth 3 -Compress)"}
   $fieldPattern.SetValue($path)
   Invoke-Button @('选择文件夹','选择文件夹(S)','Select Folder','保存','保存(S)','Save','打开','打开(O)','Open') @('1')
 }
