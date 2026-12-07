@@ -70,7 +70,7 @@ elseif($Action -eq 'choose'){
     foreach($node in $nodes){$x=$node.Current;$filenamePane=$x.ControlType -eq [System.Windows.Automation.ControlType]::Pane -and $x.AutomationId -eq '1001' -and $x.Name -match '\.(json|md)$';if($x.IsEnabled -and (-not $x.IsOffscreen) -and (($x.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and ($x.AutomationId -eq '1152' -or $x.Name -like '文件名*' -or $x.Name -like '文件夹*' -or $x.Name -like 'File name*' -or $x.Name -like 'Folder*')) -or $filenamePane)){if($node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$fieldPattern)){break}}}
     if(-not $fieldPattern){Start-Sleep -Milliseconds 100}
   }
-  if(-not $fieldPattern){throw "Native selection edit not available within 30 seconds. Discovered: $($items|ConvertTo-Json -Depth 3 -Compress)"}
+  if(-not $fieldPattern){throw "Native selection edit not available within 10 seconds. Discovered: $($items|ConvertTo-Json -Depth 3 -Compress)"}
   $fieldPattern.SetValue($path)
   Invoke-Button @('选择文件夹','选择文件夹(S)','Select Folder','保存','保存(S)','Save','打开','打开(O)','Open') @('1')
 }

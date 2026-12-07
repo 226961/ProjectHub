@@ -61,6 +61,9 @@ const directory = await mkdtemp(join(parent, '中文冒烟-'))
 const data = join(directory, 'data')
 const report = { passed: false, scenario: aiEvidence ? 'ai-evidence' : m4 ? 'm4' : m3 ? 'm3' : m2 ? 'm2' : m1 ? 'm1' : batchD ? 'batch-d' : batchC ? 'batch-c' : v03 ? 'v03' : b4 ? 'b4' : b3 ? 'b3' : b2 ? 'b2' : native ? 'native' : ui ? 'u1' : 'base', executable, executableSha256: createHash('sha256').update(await readFile(executable)).digest('hex'), repositoryVersion: version, expectedVersion, versionSource: expectedVersion ? 'selected candidate path or explicit expectation' : 'runtime (custom executable)', directory, testDataDirectory: data, checks: [], launchesMs: [], status: null }
 const log = []
+// 原生对话框依次等待窗口、输入框和按钮；外层必须覆盖所有阶段及清理时间。
+const nativeDialogTimeout = 85000
+const desktopApiTimeout = nativeDialogTimeout + 10000
 async function unusedPort() {
   const server = createServer()
   await new Promise((accept, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', accept) })
@@ -98,7 +101,7 @@ async function api(namespace, method, input) {
   return request('POST', `/session/${session}/execute/async`, {
     script: `const done=arguments[arguments.length-1]; const [namespace,method,input]=arguments; window.projectHub[namespace][method](input).then(done,error=>done({transportError:String(error)}));`,
     args: [namespace, method, input ?? null],
-  }, 65000)
+  }, desktopApiTimeout + 5000)
 }
 function unwrap(result) { assert.equal(result?.ok, true, JSON.stringify(result)); return result.value }
 const elementId = result => result['element-6066-11e4-a52e-4f735466cecf']
@@ -118,7 +121,7 @@ async function launch() {
   const result = await request('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application: executable, args: [`--projecthub-root=${root}`, '--profile=test', `--test-data-dir=${data}`] } } } }, 90000)
   session = result.sessionId
   assert.ok(session, JSON.stringify(result))
-  await request('POST', `/session/${session}/timeouts`, { script: 60000, implicit: 0, pageLoad: 30000 })
+  await request('POST', `/session/${session}/timeouts`, { script: desktopApiTimeout, implicit: 0, pageLoad: 30000 })
   await until(() => execute('return !!window.projectHub && !!document.querySelector("nav[aria-label=主导航]") && !document.querySelector("nav[aria-label=主导航] button").disabled'))
   report.launchesMs.push(Math.round(performance.now() - start))
   const status = unwrap(await api('system', 'getStatus'))
@@ -206,7 +209,7 @@ async function nativeDialog(namespace,method,input,title,action,selection,existi
   try {
     const args=['-NoProfile','-File',join(root,'scripts/tauri-native-dialog.ps1'),'-Executable',executable,'-DataDirectory',data,'-TitlePrefix',title,'-Action',action]
     if(selection)args.push('-Selection',selection)
-    const {stdout}=await promisify(execFile)('pwsh.exe',args,{windowsHide:true,timeout:25000,maxBuffer:1024*1024})
+    const {stdout}=await promisify(execFile)('pwsh.exe',args,{windowsHide:true,timeout:nativeDialogTimeout,maxBuffer:1024*1024})
     report.nativeDialogs??=[];report.nativeDialogs.push(JSON.parse(stdout.trim()))
   } catch(error) {helperError=error}
   if(helperError){ report.nativeFailure={title,action,apiOutcome}; throw helperError }
