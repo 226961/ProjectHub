@@ -33,7 +33,7 @@ flowchart LR
 [模型评测面板旧版截图](docs/model-evaluation.png)展示了本次评测的样本数和 Hybrid 准确率，页面现已扩展为两组指标对照。
 
 - 技术栈：Tauri 2 + Rust + SQLite；前端 React 19 + TypeScript + Vite；Python 3.11+。
-- 平台：Windows x64，需要 WebView2。当前提供未签名的目录包，没有安装器、自动更新或云服务。
+- 平台：Windows x64，需要 WebView2。公开的 1.3.0 提供未签名免安装包；Windows 安装候选尚未公开发布，见[工程运行说明](docs/工程运行说明.md#9-windows-安装候选)。当前没有自动更新或云服务。
 - 定位：单人本地使用，界面语言为中文。
 
 ## 获取与启动
