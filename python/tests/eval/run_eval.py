@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import sqlite3
 import sys
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -37,6 +40,12 @@ from projecthub_ai.llm_client import (
 from projecthub_ai.local_embedding import resolve_embedding_client
 from projecthub_ai.retrieval import retrieve_context
 from projecthub_ai.schemas import EvidenceCheckRequest, RetrieveContextRequest
+from projecthub_ai.text_query import (
+    expand_query_synonyms as expand_shared_query_synonyms,
+    fts5_trigram_query as shared_fts5_trigram_query,
+)
+
+EvalArm = Literal["baseline", "bm25", "hybrid", "oracle"]
 
 
 @dataclass
@@ -50,6 +59,7 @@ class EvalMockCompletionClient:
         user_prompt: str,
         max_tokens: int = 1600,
     ) -> RawCompletion:
+        """基于固定样例和实际召回文本执行确定性核对，不读取评测答案标签。"""
         del system_prompt, max_tokens
         start = user_prompt.find("{")
         end = user_prompt.rfind("}")
@@ -69,6 +79,27 @@ class EvalMockCompletionClient:
         passed = bool(verification.get("passed"))
 
         text_blob = f"{summary}\n{notes}\n{refs}"
+        history_text = "\n".join(
+            f"{item.get('title', '')}\n{item.get('content', '')}"
+            for item in retrieved
+        )
+        required_history_markers = {
+            "EXPORT_TIMEOUT": ("导出操作必须在", "秒内完成"),
+            "草稿": ("未提交的草稿",),
+            "重连": ("自动重试", "重复的服务端记录", "待发队列必须在"),
+            "离线导出格式": ("当前生效", "离线导出格式约定"),
+        }
+        required_markers = next(
+            (markers for topic, markers in required_history_markers.items() if topic in acceptance),
+            (),
+        )
+        history_required = any(
+            marker in acceptance
+            for marker in ("按上次", "按历史", "按当前生效", "决策", "约定", "上轮")
+        )
+        history_is_relevant = bool(required_markers) and all(
+            marker in history_text for marker in required_markers
+        )
         risk_warnings: list[str] = []
         missing_edges: list[dict[str, str]] = []
 
@@ -109,6 +140,9 @@ class EvalMockCompletionClient:
         ):
             verdict = "INSUFFICIENT_EVIDENCE"
             out_summary = "实际验证观察不足或执行未成功，无法确认验收覆盖。"
+        elif history_required and not history_is_relevant:
+            verdict = "INSUFFICIENT_EVIDENCE"
+            out_summary = "验收依赖历史约束，但本次没有可用的相关历史依据。"
         elif (
             not passed
             or "尚未" in notes
@@ -132,8 +166,31 @@ class EvalMockCompletionClient:
             verdict = "PASS"
             out_summary = "实际验证观察已覆盖全部验收条件，未见明显缺口。"
 
-        if retrieved and verdict != "PASS":
+        if history_is_relevant and "EXPORT_TIMEOUT" in acceptance:
+            required = next((int(value) for value in re.findall(r"(\d+) 秒", history_text)), None)
+            observed = next((int(value) for value in re.findall(r"(\d+) 秒", notes)), None)
+            if required is not None and observed is not None and observed > required:
+                verdict = "GAP"
+                out_summary = "实际导出耗时超过历史约束。"
+        elif history_is_relevant and "草稿" in acceptance:
+            if "还原" in history_text and "恢复" in notes:
+                verdict = "PASS"
+            elif "丢弃" in history_text and "恢复" in notes:
+                verdict = "GAP"
+                out_summary = "实际恢复了草稿，与历史上的丢弃约束冲突。"
+        elif history_is_relevant and "重连" in acceptance:
+            required = next((int(value) for value in re.findall(r"(\d+) 秒", history_text)), None)
+            observed = next((int(value) for value in re.findall(r"(\d+) 秒", notes)), None)
+            if "只新增一条" not in notes or (required is not None and observed is not None and observed > required):
+                verdict = "GAP"
+                out_summary = "重连记录或待发队列未满足历史约束。"
+        elif history_is_relevant and "当前生效" in history_text and "离线导出格式" in acceptance:
+            verdict = "GAP" if "CSV 和 JSON" in history_text and "未生成 JSON" in notes else "PASS"
+
+        if history_is_relevant and verdict != "PASS":
             out_summary = f"{out_summary}（已结合 {len(retrieved)} 条历史约束核对）"
+        elif history_required and retrieved and not history_is_relevant:
+            out_summary = f"{out_summary}（检索到 {len(retrieved)} 条记录，但未找到所需的历史约束）"
 
         result_obj = {
             "verdict": verdict,
@@ -161,23 +218,85 @@ def load_dataset(path: Path) -> list[dict[str, Any]]:
     return samples
 
 
+def _recall_history(query: str, docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """对合成历史执行隔离的 FTS5 trigram/BM25 召回，返回带实际名次的候选。"""
+    match = shared_fts5_trigram_query(query)
+    if not match:
+        return []
+
+    docs_by_id = {doc["doc_id"]: doc for doc in docs}
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE VIRTUAL TABLE history USING fts5(title, content, tokenize='trigram')")
+        db.executemany(
+            "INSERT INTO history(rowid, title, content) VALUES (?, ?, ?)",
+            [(doc["doc_id"], doc["title"], doc["content"]) for doc in docs],
+        )
+        statements = [
+            shared_fts5_trigram_query(variant)
+            for variant in (query, *expand_shared_query_synonyms(query)[1:])
+        ]
+        ranks: dict[int, int] = {}
+        for statement in dict.fromkeys(statement for statement in statements if statement):
+            for rank, (doc_id,) in enumerate(
+                db.execute(
+                    "SELECT rowid FROM history WHERE history MATCH ? ORDER BY bm25(history), rowid LIMIT 32",
+                    (statement,),
+                ).fetchall(),
+                start=1,
+            ):
+                ranks[doc_id] = min(rank, ranks.get(doc_id, rank))
+    candidates = [{**docs_by_id[doc_id], "bm25_rank": rank} for doc_id, rank in sorted(ranks.items(), key=lambda item: (item[1], item[0]))][:32]
+    return candidates
+
+
 def _build_retrieved_context(
     sample: dict[str, Any],
     embedding_client: EmbeddingClient | None,
-) -> list[dict[str, Any]]:
-    docs = sample.get("history_docs") or []
-    if not docs:
-        return []
-    req = RetrieveContextRequest.model_validate(
-        {
-            "query": sample.get("query") or sample["task"]["title"],
-            "allow_remote_embedding": embedding_client is not None,
-            "token_budget": 600,
-            "top_k": 4,
-            "documents": docs,
+    *,
+    arm: EvalArm,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """按对照组准备历史正文，标准来源标注只保留在报告中。"""
+    docs = (sample.get("history_docs") or []) if arm != "baseline" else []
+    query = sample.get("query") or sample["task"]["title"]
+    if arm == "oracle":
+        standard_ids = set(sample.get("expected_history_ids", []))
+        standard_docs = [doc for doc in docs if doc["source_id"] in standard_ids]
+        return [
+            {key: doc[key] for key in ("source_type", "title", "content")}
+            for doc in standard_docs
+        ], {
+            "expected_history_ids": sample.get("expected_history_ids", []),
+            "candidate_history_ids": [],
+            "retrieved_history_ids": [doc["source_id"] for doc in standard_docs],
+            "retrieval_mode": "ORACLE",
         }
+    # 新样本显式启用召回，旧评测集仍使用预置候选。
+    if docs and sample.get("history_recall") == "fts5":
+        docs = _recall_history(query, docs)
+    # BM25 is an explicit local control arm; callers must not activate embeddings here.
+    effective_embedding_client = None if arm == "bm25" else embedding_client
+    res = (
+        retrieve_context(
+            RetrieveContextRequest.model_validate({
+                "query": query,
+                "allow_remote_embedding": effective_embedding_client is not None,
+                "token_budget": 600,
+                "top_k": 4,
+                "documents": docs,
+            }),
+            effective_embedding_client,
+        )
+        if docs else None
     )
-    res = retrieve_context(req, embedding_client)
+    items = res.items if res else []
+    trace = {}
+    if "expected_history_ids" in sample:
+        trace = {
+            "expected_history_ids": sample["expected_history_ids"],
+            "candidate_history_ids": [doc["source_id"] for doc in docs],
+            "retrieved_history_ids": [item.source_id for item in items],
+            "retrieval_mode": res.usage.mode if res else None,
+        }
     return [
         {
             "source_type": item.source_type,
@@ -185,18 +304,18 @@ def _build_retrieved_context(
             "content": item.content,
             "score": item.score,
         }
-        for item in res.items
-    ]
+        for item in items
+    ], trace
 
 
 def evaluate_arm(
     samples: list[dict[str, Any]],
     *,
-    arm: Literal["baseline", "hybrid"],
+    arm: EvalArm,
     chat_client: TextCompletionClient,
     embedding_client: EmbeddingClient | None = None,
 ) -> dict[str, Any]:
-    """运行单组评测（baseline 无检索 vs hybrid 混合检索注入）并返回汇总指标与明细。"""
+    """用指定历史来源运行单组证据核对，返回汇总指标与逐题明细。"""
     records: list[dict[str, Any]] = []
     exact_matches = 0
     false_passes = 0
@@ -212,11 +331,7 @@ def evaluate_arm(
     total_output_tokens = 0
 
     for sample in samples:
-        retrieved = (
-            _build_retrieved_context(sample, embedding_client)
-            if arm == "hybrid"
-            else []
-        )
+        retrieved, trace = _build_retrieved_context(sample, None if arm == "bm25" else embedding_client, arm=arm)
         req = EvidenceCheckRequest.model_validate(
             {
                 "task": sample["task"],
@@ -265,6 +380,7 @@ def evaluate_arm(
                     "matched": matched,
                     "risk_count": len(res.risk_warnings),
                     "retrieved_count": len(retrieved),
+                    **trace,
                     "latency_ms": res.usage.latency_ms,
                     "error": None,
                 }
@@ -279,6 +395,7 @@ def evaluate_arm(
                     "matched": False,
                     "risk_count": 0,
                     "retrieved_count": len(retrieved),
+                    **trace,
                     "latency_ms": 0,
                     "error": str(exc),
                 }
@@ -305,9 +422,12 @@ def run_eval(
     *,
     dataset_path: Path,
     mode: Literal["mock", "live"],
+    history_comparison: bool = False,
 ) -> dict[str, Any]:
-    """执行 baseline 与 hybrid 两组对比评测并返回完整报告字典。"""
+    """运行默认两组评测，历史依赖样本可额外比较纯关键词和直接提供标准历史。"""
     samples = load_dataset(dataset_path)
+    if history_comparison and any("expected_history_ids" not in sample for sample in samples):
+        raise ValueError("历史依赖对照要求每条样本标注 expected_history_ids")
     embedding_client: EmbeddingClient | None = None
     if mode == "live":
         chat_client: TextCompletionClient = OpenAIChatClient(ModelConfig.from_env())
@@ -322,13 +442,27 @@ def run_eval(
         chat_client=chat_client,
         embedding_client=embedding_client,
     )
-    return {
+    report = {
         "mode": mode,
         "dataset": str(dataset_path),
         "sample_count": len(samples),
         "baseline": baseline,
         "hybrid": hybrid,
     }
+    if history_comparison:
+        report["bm25"] = evaluate_arm(
+            samples,
+            arm="bm25",
+            chat_client=chat_client,
+            embedding_client=None,
+        )
+        report["oracle"] = evaluate_arm(
+            samples,
+            arm="oracle",
+            chat_client=chat_client,
+            embedding_client=embedding_client,
+        )
+    return report
 
 
 def main() -> int:
@@ -351,10 +485,21 @@ def main() -> int:
         default=None,
         help="可选：保存 JSON 报告的路径",
     )
+    parser.add_argument(
+        "--history-comparison",
+        action="store_true",
+        help="额外运行 BM25 与直接提供标准历史的对照组",
+    )
     args = parser.parse_args()
 
-    report = run_eval(dataset_path=args.dataset, mode=args.mode)
-    for key in ("baseline", "hybrid"):
+    report = run_eval(
+        dataset_path=args.dataset,
+        mode=args.mode,
+        history_comparison=args.history_comparison,
+    )
+    for key in ("baseline", "bm25", "hybrid", "oracle"):
+        if key not in report:
+            continue
         arm = report[key]
         print(
             f"[{report['mode']} | {arm['arm']}] "

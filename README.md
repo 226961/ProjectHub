@@ -2,7 +2,7 @@
 
 本地优先的个人项目管理与交接记录桌面应用。它记录项目目标、阶段、任务、需求池和当前主线，保存不可变的交接快照，并把“执行 / 验证 / 人工验收”分开登记。工具不会自动运行 AI、不会替用户验收，也不提供云端同步。
 
-当前公开版本：`v1.3.0`。[下载 Windows 免安装包及校验文件](https://github.com/226961/ProjectHub/releases/tag/v1.3.0)，使用方式、验证范围和限制见 [v1.3.0 发布说明](docs/Release说明-v1.3.0.md)。历史版本见 [v1.2.0 发布说明](docs/Release说明-v1.2.0.md)、[v1.0.0 发布说明](docs/Release说明-v1.0.0.md)和 [v1.1.0 本地发布说明](docs/Release说明-v1.1.0.md)（1.1.0 未公开发布）。
+当前公开版本：`v1.3.1`。[下载 Windows 免安装包、安装包及校验文件](https://github.com/226961/ProjectHub/releases/tag/v1.3.1)，使用方式、验证范围和限制见 [v1.3.1 发布说明](docs/Release说明-v1.3.1.md)。历史版本见 [v1.3.0 发布说明](docs/Release说明-v1.3.0.md)、[v1.2.0 发布说明](docs/Release说明-v1.2.0.md)、[v1.0.0 发布说明](docs/Release说明-v1.0.0.md)和 [v1.1.0 本地发布说明](docs/Release说明-v1.1.0.md)（1.1.0 未公开发布）。
 
 ## 架构与 AI 能力（Eval v3）
 
@@ -33,7 +33,7 @@ flowchart LR
 [模型评测面板旧版截图](docs/model-evaluation.png)展示了本次评测的样本数和 Hybrid 准确率，页面现已扩展为两组指标对照。
 
 - 技术栈：Tauri 2 + Rust + SQLite；前端 React 19 + TypeScript + Vite；Python 3.11+。
-- 平台：Windows x64，需要 WebView2。公开的 1.3.0 提供未签名免安装包；Windows 安装候选尚未公开发布，见[工程运行说明](docs/工程运行说明.md#9-windows-安装候选)。当前没有自动更新或云服务。
+- 平台：Windows x64，需要 WebView2。公开的 1.3.1 提供未签名免安装包和 Windows 安装包；安装包使用和验证范围见[工程运行说明](docs/工程运行说明.md#9-windows-安装候选)。当前没有自动更新或云服务。
 - 定位：单人本地使用，界面语言为中文。
 
 ## 获取与启动
@@ -42,7 +42,7 @@ flowchart LR
 
 ### 方式 A：使用已发布构建包（推荐）
 
-1. 从 [v1.3.0 GitHub Release](https://github.com/226961/ProjectHub/releases/tag/v1.3.0) 下载 Windows x64 免安装包及 SHA-256 校验文件，按[发布说明](docs/Release说明-v1.3.0.md)校验 ZIP。
+1. 从 [v1.3.1 GitHub Release](https://github.com/226961/ProjectHub/releases/tag/v1.3.1) 下载 Windows x64 免安装包或安装包及 SHA-256 校验文件，按[发布说明](docs/Release说明-v1.3.1.md)校验附件。免安装包保留 `ProjectHub` 目录结构；安装包通过开始菜单启动。
 2. 解压完整 `ProjectHub` 目录，保持其中 `release/` 结构。配套入口与源码仓库均统一指向 `release/tauri-v<版本>/ProjectHubTauri.exe`。
 3. 双击根目录的 `启动 ProjectHub.cmd`。脚本固定使用 `live` 数据模式，程序缺失时停止，不回退历史版本。
 

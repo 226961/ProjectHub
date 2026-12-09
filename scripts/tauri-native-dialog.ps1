@@ -42,6 +42,7 @@ if(-not $dialog){
   }
   throw "Expected native dialog was not found: $TitlePrefix; processes=$($processes.Count); windows=$($observed|ConvertTo-Json -Compress)"
 }
+Start-Sleep -Milliseconds 1000
 $nodes=$dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
 $items=@();foreach($node in $nodes){$current=$node.Current;if(-not $current.IsOffscreen){$items+=@{name=$current.Name;id=$current.AutomationId;type=$current.ControlType.ProgrammaticName;enabled=$current.IsEnabled}}}
 if($Action -eq 'inspect'){@{title=$dialog.Current.Name;controls=$items} | ConvertTo-Json -Depth 5;exit 0}

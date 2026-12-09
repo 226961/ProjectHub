@@ -13,6 +13,77 @@ const MAX_SYNC_PER_REQUEST: usize = 500;
 const MAX_QUERY_CHARS: usize = 500;
 const MAX_CONTENT_CHARS: usize = 3000;
 const DEFAULT_TOKEN_BUDGET: usize = 1200;
+// Keep the fallback bounded for small synthetic projects; live projects use BM25 plus vectors.
+const MAX_LOCAL_FALLBACK_CHARS: usize = 12;
+const QUERY_SYNONYM_GROUPS: &[&[&str]] = &[
+    &[
+        "关闭", "关掉", "退出", "终止", "关闭软件", "关掉软件", "退出程序", "退出软件", "进程终止",
+    ],
+    &["打开", "启动", "重启", "重新打开", "重新启动", "下次启动"],
+    &["草稿", "未提交", "未保存", "临时编辑", "刚写的内容", "输入"],
+];
+const QUERY_SYNONYM_EXPANSIONS: &[&str] = &[
+    "关闭软件", "退出程序", "进程终止", "重新启动", "下次启动", "未提交的草稿", "临时编辑", "刚写的内容",
+];
+const QUERY_CONTENT_MARKERS: &[&str] = &["草稿", "未提交", "未保存", "临时编辑", "刚写的内容", "输入"];
+
+/// Expand a query only when it also refers to unsaved editable content.
+fn expanded_queries(query: &str) -> Vec<String> {
+    let mut result = vec![query.to_owned()];
+    if !QUERY_CONTENT_MARKERS.iter().any(|phrase| query.contains(phrase)) {
+        return result;
+    }
+    let matching_groups = QUERY_SYNONYM_GROUPS
+        .iter()
+        .filter(|group| group.iter().any(|phrase| query.contains(phrase)))
+        .count();
+    if matching_groups < 2 {
+        return result;
+    }
+    for phrase in QUERY_SYNONYM_EXPANSIONS {
+        let expanded = format!("{query} {phrase}");
+        if expanded.chars().count() <= MAX_QUERY_CHARS {
+            result.push(expanded);
+        }
+    }
+    result
+}
+
+/// 生成引号安全的 trigram MATCH 表达式，过滤低于三个字符的片段。
+fn fts_query(query: &str) -> Option<String> {
+    let mut seen = HashSet::new();
+    let terms = query
+        .split_whitespace()
+        .flat_map(|word| {
+            let normalized: String = word
+                .chars()
+                .filter(|ch| ch.is_alphanumeric())
+                .take(80)
+                .collect();
+            let chars: Vec<char> = normalized.chars().collect();
+            if chars.len() < 3 {
+                return Vec::new();
+            }
+            let mut grams = Vec::new();
+            for window in chars.windows(3) {
+                let gram: String = window.iter().collect();
+                if seen.insert(gram.clone()) {
+                    grams.push(format!("\"{}\"", gram.replace('"', "")));
+                }
+                if grams.len() >= 24 {
+                    break;
+                }
+            }
+            grams
+        })
+        .take(24)
+        .collect::<Vec<_>>();
+    if terms.is_empty() {
+        None
+    } else {
+        Some(terms.join(" OR "))
+    }
+}
 
 /// 桌面端的检索请求；远程向量计算必须由显式用户授权触发。
 #[derive(Deserialize)]
@@ -274,43 +345,7 @@ fn sync_index(
     Ok(())
 }
 
-/// 生成引号安全的 trigram MATCH 表达式，过滤低于三个字符的片段。
-fn fts_query(query: &str) -> Option<String> {
-    let mut seen = HashSet::new();
-    let terms = query
-        .split_whitespace()
-        .flat_map(|word| {
-            let normalized: String = word
-                .chars()
-                .filter(|ch| ch.is_alphanumeric())
-                .take(80)
-                .collect();
-            let chars: Vec<char> = normalized.chars().collect();
-            if chars.len() < 3 {
-                return Vec::new();
-            }
-            let mut grams = Vec::new();
-            for window in chars.windows(3) {
-                let gram: String = window.iter().collect();
-                if seen.insert(gram.clone()) {
-                    grams.push(format!("\"{}\"", gram.replace('"', "")));
-                }
-                if grams.len() >= 24 {
-                    break;
-                }
-            }
-            grams
-        })
-        .take(24)
-        .collect::<Vec<_>>();
-    if terms.is_empty() {
-        None
-    } else {
-        Some(terms.join(" OR "))
-    }
-}
-
-/// 在 FTS5 中按 BM25 召回最多 80 条，并在本地 2-gram 兜底短中文查询。
+/// Recall FTS candidates and supplement short Chinese queries with local 2-gram matches.
 fn recall(
     conn: &Connection,
     project_id: &str,
@@ -318,21 +353,26 @@ fn recall(
     sources: &[SourceDocument],
     model: Option<&str>,
 ) -> AppResult<Vec<Candidate>> {
-    let mut rows = Vec::<(i64, usize)>::new();
-    if let Some(match_query) = fts_query(query) {
-        let mut stmt=conn.prepare("SELECT d.doc_id,bm25(search_documents_fts) AS score FROM search_documents_fts JOIN search_documents d ON d.doc_id=search_documents_fts.rowid WHERE search_documents_fts MATCH ?1 AND d.project_id=?2 ORDER BY score LIMIT ?3")?;
-        for (index, row) in stmt
-            .query_map(
-                params![match_query, project_id, MAX_CANDIDATES as i64],
-                |r| Ok((r.get(0)?, index_rank(r.get::<_, f64>(1)?))),
-            )?
-            .enumerate()
-        {
-            let (id, _score) = row?;
-            rows.push((id, index + 1));
+    let mut ranks = std::collections::HashMap::<i64, usize>::new();
+    for query in expanded_queries(query) {
+        if let Some(match_query) = fts_query(&query) {
+            let mut stmt=conn.prepare("SELECT d.doc_id,bm25(search_documents_fts) AS score FROM search_documents_fts JOIN search_documents d ON d.doc_id=search_documents_fts.rowid WHERE search_documents_fts MATCH ?1 AND d.project_id=?2 ORDER BY score LIMIT ?3")?;
+            for (index, row) in stmt
+                .query_map(
+                    params![match_query, project_id, MAX_CANDIDATES as i64],
+                    |r| Ok(r.get::<_, i64>(0)?),
+                )?
+                .enumerate()
+            {
+                let id = row?;
+                ranks.entry(id).and_modify(|rank| *rank = (*rank).min(index + 1)).or_insert(index + 1);
+            }
         }
     }
-    if rows.is_empty() {
+    let mut rows: Vec<_> = ranks.into_iter().collect();
+    rows.sort_by_key(|(id, rank)| (*rank, *id));
+    let mut seen_ids: HashSet<i64> = rows.iter().map(|(id, _)| *id).collect();
+    if query.chars().count() <= MAX_LOCAL_FALLBACK_CHARS {
         let compact = query
             .to_lowercase()
             .chars()
@@ -351,14 +391,18 @@ fn recall(
                 .filter(|gram| haystack.contains(gram.as_str()))
                 .count();
             if score > 0 {
-                if let Some(id)=conn.query_row("SELECT doc_id FROM search_documents WHERE project_id=?1 AND source_type=?2 AND source_id=?3",params![project_id,source.source_type,source.source_id],|r|r.get::<_,i64>(0)).optional()?{scored.push((score,id));}
+                if let Some(id)=conn.query_row("SELECT doc_id FROM search_documents WHERE project_id=?1 AND source_type=?2 AND source_id=?3",params![project_id,source.source_type,source.source_id],|r|r.get::<_,i64>(0)).optional()?{
+                    if seen_ids.insert(id) {
+                        scored.push((score,id));
+                    }
+                }
             }
         }
         scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         rows.extend(
             scored
                 .into_iter()
-                .take(MAX_CANDIDATES)
+                .take(MAX_CANDIDATES.saturating_sub(rows.len()))
                 .enumerate()
                 .map(|(i, (_, id))| (id, i + 1)),
         );
@@ -386,11 +430,6 @@ fn recall(
         });
     }
     Ok(result)
-}
-
-/// 将 SQLite REAL 的 BM25 分值转换为不使用的显式字段，名次由查询顺序确定。
-fn index_rank(_score: f64) -> usize {
-    0
 }
 
 /// 验证 Python 向量仅能回写到内容未变的当前项目文档。

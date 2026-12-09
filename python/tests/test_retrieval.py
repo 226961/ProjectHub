@@ -115,6 +115,54 @@ def test_local_embedding_runs_hybrid_without_remote_permission() -> None:
     assert len(result.new_embeddings) == 3
 
 
+def test_synonym_reranking_recovers_h02_decision_without_embeddings() -> None:
+    """同义召回候选进入重排后，未提交草稿决策应超过词面相似的干扰记录。"""
+    documents = [
+        {"doc_id": 1, "source_type": "decision", "source_id": "D-draft", "title": "进程重启的临时编辑策略", "content": "进程终止后，下次启动必须还原未提交的草稿。", "content_hash": "a" * 64, "bm25_rank": 1},
+        {"doc_id": 2, "source_type": "decision", "source_id": "D-tray", "title": "关掉软件前的托盘提示", "content": "退出前显示托盘图标变化提示。", "content_hash": "b" * 64, "bm25_rank": 2},
+        {"doc_id": 3, "source_type": "task", "source_id": "T-window", "title": "再打开时恢复窗口尺寸", "content": "恢复主窗口上次的宽度和高度。", "content_hash": "c" * 64, "bm25_rank": 3},
+        {"doc_id": 4, "source_type": "task", "source_id": "T-filter", "title": "刚写的筛选词历史", "content": "保留最近用过的搜索词，供下次筛选。", "content_hash": "d" * 64, "bm25_rank": 4},
+        {"doc_id": 5, "source_type": "issue", "source_id": "I-preview", "title": "预览内容还在吗", "content": "预览窗支持显示之前已经发布的报告。", "content_hash": "e" * 64, "bm25_rank": 5},
+        {"doc_id": 6, "source_type": "snapshot", "source_id": "S-logs", "title": "关掉软件后的日志轮转", "content": "程序退出时归档本轮诊断日志。", "content_hash": "f" * 64, "bm25_rank": 6},
+    ]
+    result = retrieve_context(_request(
+        query="关掉软件再打开，刚写的内容还在吗",
+        token_budget=600,
+        top_k=4,
+        documents=documents,
+    ), None)
+    assert result.usage.mode == "BM25_ONLY"
+    assert result.items[0].source_id == "D-draft"
+    assert "D-draft" in {item.source_id for item in result.items}
+    assert len(result.items) <= 4
+
+
+def test_synonym_reranking_does_not_change_unrelated_query_order() -> None:
+    """没有命中同义组时，原有 BM25 排序和候选集合保持不变。"""
+    result = retrieve_context(_request(), None)
+    assert [item.source_id for item in result.items] == ["decision-2", "project-1", "issue-3"]
+
+
+def test_process_lifecycle_queries_do_not_add_draft_synonyms() -> None:
+    """部署、重连和端口查询未提及未保存内容时，不得注入草稿恢复语义。"""
+    for query in (
+        "关闭软件后启动服务的时间要求",
+        "进程退出后启动数据库重连",
+        "退出程序后重新启动迁移任务",
+    ):
+        result = retrieve_context(_request(
+            query=query,
+            token_budget=600,
+            top_k=2,
+            documents=[
+                {"doc_id": 1, "source_type": "decision", "source_id": "port", "title": "端口绑定策略", "content": "桌面程序释放监听端口后，后台服务必须重新绑定 8080 端口。", "content_hash": "a" * 64, "bm25_rank": 1},
+                {"doc_id": 2, "source_type": "decision", "source_id": "draft", "title": "进程重启的临时编辑策略", "content": "进程终止后，下次启动必须还原未提交的草稿。", "content_hash": "b" * 64, "bm25_rank": 2},
+            ],
+        ), None)
+        assert result.items[0].source_id == "port", query
+        assert [item.source_id for item in result.items] == ["port", "draft"]
+
+
 def test_empty_candidate_list_returns_safe_empty_result() -> None:
     """无候选时返回空结果，不要求远端服务配置。"""
     result = retrieve_context(_request(documents=[]), None)

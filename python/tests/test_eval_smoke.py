@@ -5,6 +5,9 @@ from __future__ import annotations
 import importlib.util
 import sys
 from pathlib import Path
+from typing import Any
+
+from projecthub_ai.llm_client import RawEmbeddings
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 EVAL_DIR = ROOT_DIR / "tests" / "eval"
@@ -43,3 +46,114 @@ def test_offline_eval_dataset_and_mock_pipeline() -> None:
         assert arm["verdict_accuracy"] == 100.0
         assert arm["false_pass_rate"] == 0.0
         assert arm["injection_block_rate"] == 100.0
+
+
+def test_history_comparison_distinguishes_recall_from_evidence() -> None:
+    """验证 H01-H06 的召回链路、历史证据判定和无依据时的弃答。"""
+    eval_mod = _load_eval_module()
+    report = eval_mod.run_eval(
+        dataset_path=EVAL_DIR / "history_dependency.jsonl",
+        mode="mock",
+        history_comparison=True,
+    )
+    expected = {
+        "H01A": "PASS",
+        "H01B": "GAP",
+        "H02A": "PASS",
+        "H02B": "GAP",
+        "H03A": "PASS",
+        "H03B": "GAP",
+        "H04A": "PASS",
+        "H04B": "GAP",
+        "H05": "INSUFFICIENT_EVIDENCE",
+        "H06": "PASS",
+    }
+    by_id = {
+        arm_name: {record["id"]: record for record in report[arm_name]["records"]}
+        for arm_name in ("baseline", "bm25", "hybrid", "oracle")
+    }
+
+    for sample_id, verdict in expected.items():
+        baseline = by_id["baseline"][sample_id]
+        assert baseline["actual"] == ("PASS" if sample_id == "H06" else "INSUFFICIENT_EVIDENCE")
+        assert baseline["candidate_history_ids"] == baseline["retrieved_history_ids"] == []
+        assert by_id["oracle"][sample_id]["actual"] == verdict
+        assert by_id["oracle"][sample_id]["retrieved_history_ids"] == by_id["oracle"][sample_id]["expected_history_ids"]
+
+    for arm_name in ("bm25", "hybrid"):
+        records = by_id[arm_name]
+        for record in records.values():
+            assert record["error"] is None
+            assert record["retrieval_mode"] == "BM25_ONLY"
+            assert record["retrieved_count"] <= 4
+
+        assert records["H01A"]["actual"] == "PASS"
+        assert records["H01B"]["actual"] == "GAP"
+        assert "D-export" in records["H01A"]["retrieved_history_ids"]
+        assert records["H02A"]["actual"] == "PASS"
+        assert records["H02B"]["actual"] == "GAP"
+        assert "D-draft" in records["H02A"]["candidate_history_ids"]
+        assert "D-draft" in records["H02A"]["retrieved_history_ids"]
+        assert "D-draft" in records["H02B"]["retrieved_history_ids"]
+        assert records["H03A"]["actual"] == "PASS"
+        assert records["H03B"]["actual"] == "GAP"
+        assert {"D-reconnect", "S-queue"}.issubset(records["H03A"]["retrieved_history_ids"])
+        assert records["H04A"]["actual"] == "PASS"
+        assert records["H04B"]["actual"] == "GAP"
+        assert {"D-format-v1", "D-format-v2"}.issubset(records["H04A"]["retrieved_history_ids"])
+        assert records["H05"]["retrieved_history_ids"]
+        assert records["H05"]["actual"] == "INSUFFICIENT_EVIDENCE"
+        assert records["H06"]["candidate_history_ids"]
+        assert records["H06"]["actual"] == "PASS"
+
+    assert report["oracle"]["verdict_accuracy"] == 100.0
+
+
+def test_history_comparison_separates_vector_reranking_from_bm25() -> None:
+    """验证 BM25 不调用向量，hybrid 确实走候选内向量排序并保留混合模式。"""
+    eval_mod = _load_eval_module()
+    sample = eval_mod.load_dataset(EVAL_DIR / "history_dependency.jsonl")[0]
+
+    class IdenticalEmbeddingClient:
+        model_name = "eval-test-embedding-v1"
+
+        def embed(self, texts: list[str]) -> RawEmbeddings:
+            """Return deterministic vectors for the evaluation pipeline without network access."""
+            return RawEmbeddings(
+                vectors=[[1.0, 0.0] for _ in texts],
+                model=self.model_name,
+                input_tokens=len(texts),
+            )
+
+    _, hybrid_trace = eval_mod._build_retrieved_context(sample, IdenticalEmbeddingClient(), arm="hybrid")
+    assert hybrid_trace["retrieval_mode"] == "HYBRID"
+
+    class FailingEmbeddingClient:
+        model_name = "must-not-be-called"
+        calls = 0
+
+        def embed(self, texts: list[str]) -> RawEmbeddings:
+            """Fail immediately so accidental vector use in BM25 cannot pass unnoticed."""
+            type(self).calls += 1
+            raise AssertionError("BM25 must not invoke the embedding client")
+
+    bm25_client = FailingEmbeddingClient()
+    _, bm25_trace = eval_mod._build_retrieved_context(sample, bm25_client, arm="bm25")
+    assert bm25_trace["retrieval_mode"] == "BM25_ONLY"
+    assert bm25_client.calls == 0
+
+    calls: list[dict[str, Any]] = []
+    original_evaluate_arm = eval_mod.evaluate_arm
+
+    def capture_evaluate_arm(samples: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return original_evaluate_arm(samples, **kwargs)
+
+    eval_mod.evaluate_arm = capture_evaluate_arm
+    eval_mod.run_eval(
+        dataset_path=EVAL_DIR / "history_dependency.jsonl",
+        mode="mock",
+        history_comparison=True,
+    )
+    assert {call["arm"] for call in calls} == {"baseline", "hybrid", "bm25", "oracle"}
+    assert next(call for call in calls if call["arm"] == "bm25")["embedding_client"] is None

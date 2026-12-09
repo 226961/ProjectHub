@@ -14,6 +14,7 @@ from .schemas import (
     RetrieveContextResult,
     RetrievedResultItem,
 )
+from .text_query import matching_synonym_groups
 
 RRF_K = 60
 EMBEDDING_TEXT_MAX_CHARS = 3000
@@ -76,7 +77,7 @@ def _format_embedding_input(doc: RetrievalDocumentInput) -> str:
 
 
 def _compute_lexical_overlap(query: str, doc: RetrievalDocumentInput) -> float:
-    """当 FTS5 未命中短词或需要平局决胜时，用字符 2-gram 重合度提供确定性本地相关性。"""
+    """计算单个查询变体与文档的字符 2-gram 重合度，供同义重排取最大值。"""
     q = "".join(query.lower().split())
     text = "".join(f"{doc.title} {doc.content}".lower().split())
     if not q or not text:
@@ -176,6 +177,11 @@ def retrieve_context(
     allowed_sources = set(request.source_types)
     filtered_docs = [doc for doc in docs if not allowed_sources or doc.source_type in allowed_sources]
 
+    # Only candidates already recalled by FTS or the bounded local fallback remain eligible.
+    active_groups = matching_synonym_groups(request.query)
+    # Expand only groups activated by the query; single-group queries stay literal.
+    group_variants = active_groups if len(active_groups) >= 2 else []
+
     # RRF 融合：1/(k + bm25_rank) + 1/(k + vector_rank)，辅以本地词面重合度防止纯未命中候选混入。
     scored_candidates: list[tuple[float, RetrievalDocumentInput]] = []
     for doc in filtered_docs:
@@ -187,6 +193,14 @@ def retrieve_context(
             rrf_score += 1.0 / (RRF_K + v_rank)
 
         overlap = _compute_lexical_overlap(request.query, doc)
+        if group_variants:
+            matched_group_count = sum(
+                any(phrase in f"{doc.title} {doc.content}" for phrase in group)
+                for group in group_variants
+            )
+            # Coverage of multiple activated groups separates a true draft-lifecycle
+            # decision from records matching only one part of the query.
+            overlap = max(overlap, 0.5 * matched_group_count / len(group_variants))
         if mode == "BM25_ONLY" and doc.bm25_rank is None and overlap > 0.0:
             rrf_score += 0.008 * overlap
         elif rrf_score > 0.0:
