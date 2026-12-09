@@ -8,7 +8,11 @@
 - `ProjectHub-1.3.1-windows-x64.zip`：免安装版，解压完整 `ProjectHub` 目录后运行 `启动 ProjectHub.cmd`。
 - `ProjectHub_1.3.1_x64-setup.exe`：每用户安装版，安装后从开始菜单打开 ProjectHub。
 - 需要 Microsoft WebView2 Runtime；首次安装缺少运行时时会尝试联网下载。程序未签名，Windows 可能提示未知发布者。
-- 安装包和免安装包的最终 SHA-256、来源提交及 CI 结果在发布后写入本节。
+- 构建来源：`main` 提交 `eccab8c5738a09622b26a33fe272c32c98363117`（含启动器版本目录变更）。
+- [远程 CI](https://github.com/226961/ProjectHub/actions/runs/48260975316) 覆盖类型检查、Rust、前端、Python 测试、Eval 冒烟及候选构建，已通过。
+- ZIP SHA-256：`c718854234c15b79059e64fc58fc7b707157dff69df6a6c036cad221e0bb98c3`。
+- 安装包 SHA-256：`47dc442f8659e42e256f39b3b6649b1a09529ca5e504c1d7faa3b8697c36424f`。
+- 包内桌面端 SHA-256：`5accd75ad53fc2a08b9c112794f507db07629e896455b2add12086ec42ec0dbd`；包内 MCP SHA-256：`00bb1b5317dedeaeb0b2b7f72387b83f7cfab2e31423a48798ab2a83168f4678`。
 
 PowerShell 校验方式：
 

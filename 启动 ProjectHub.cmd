@@ -1,6 +1,6 @@
 @echo off
 setlocal
-set "PROJECTHUB_EXE=%~dp0release\tauri-v1.3.0\ProjectHubTauri.exe"
+set "PROJECTHUB_EXE=%~dp0release\tauri-v1.3.1\ProjectHubTauri.exe"
 if not exist "%PROJECTHUB_EXE%" (
   echo ERROR: The official Tauri package is missing.
   echo Expected: "%PROJECTHUB_EXE%"
