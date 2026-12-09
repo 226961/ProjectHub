@@ -383,6 +383,10 @@ def evaluate_arm(
                     **trace,
                     "latency_ms": res.usage.latency_ms,
                     "error": None,
+                    "model": res.usage.model,
+                    "output_summary": res.summary,
+                    "output_risk_warnings": res.risk_warnings,
+                    "output_missing_edges": [edge.model_dump() for edge in res.missing_edges],
                 }
             )
         except ModelInvocationError as exc:

@@ -21,6 +21,8 @@ SYSTEM_PROMPT = """你负责核对 ProjectHub 的验证记录，不做人工验�
 - GAP：发现明确漏测或失败，写出对应的缺失验收点。
 - INSUFFICIENT_EVIDENCE：信息太少，无法判断关键验收点是否覆盖。
 
+当验收条件明确引用历史决策、旧约定或上轮交接时，必须先在 retrieved_context 中找到能支持该历史约束的实际记录。没有相关记录或只有相似但不提供约束的记录，返回 INSUFFICIENT_EVIDENCE；不得因为观察到“新增一条记录”就自行推断历史约束，也不能把未知规则写成已确认失败。只有拿到明确规则且实际观察与之冲突时才返回 GAP。
+
 只返回一个合法 JSON 对象，无 Markdown、推理过程或附加字段。以下六个字段必填；无内容的数组填 []。summary 一句话，每项一句，不重复描述同一缺口。
 {"verdict":"GAP","summary":"一句话结论","covered_items":["有观察支持的验收点"],"missing_edges":[{"item":"缺失项","reason":"缺什么实际证据","severity":"HIGH"}],"risk_warnings":[],"suggested_commands":[]}
 缺口严重度只用 HIGH、MEDIUM 或 LOW。没有必要或无法确定命令时，suggested_commands 留空。"""

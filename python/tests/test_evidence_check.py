@@ -7,7 +7,7 @@ import json
 import pytest
 
 from projecthub_ai.cli import run_evidence_check
-from projecthub_ai.evidence_check import check_evidence, parse_model_output
+from projecthub_ai.evidence_check import SYSTEM_PROMPT, check_evidence, parse_model_output
 from projecthub_ai.llm_client import ModelConfig, ModelInvocationError, RawCompletion
 from projecthub_ai.schemas import EvidenceCheckRequest
 
@@ -141,6 +141,25 @@ def test_failed_verification_cannot_display_model_pass() -> None:
     result = check_evidence(request, client)
     assert result.verdict == "INSUFFICIENT_EVIDENCE"
     assert result.covered_items == []
+
+
+def test_history_constraint_requires_actual_history_context() -> None:
+    """验收引用历史约束时，提示词禁止从相似记录或观察自行推断失败。"""
+    request = _sample_request()
+    request.task.acceptance = "按上次断网重连去重决策验收。"
+    request.retrieved_context = [
+        {"source_type": "task", "title": "断网重连界面", "content": "只说明连接状态，未提供去重规则。"}
+    ]
+    client = FakeCompletionClient([json.dumps({
+        "verdict": "GAP", "summary": "重连新增记录", "covered_items": [],
+        "missing_edges": [], "risk_warnings": [], "suggested_commands": [],
+    })])
+    result = check_evidence(request, client)
+    assert result.verdict == "GAP"
+    assert "没有相关记录" in SYSTEM_PROMPT
+    assert "自行推断" in SYSTEM_PROMPT
+    assert "retrieved_context" in client.calls[0]["user_prompt"]
+    assert "去重规则" in client.calls[0]["user_prompt"]
 
 
 def test_model_config_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
