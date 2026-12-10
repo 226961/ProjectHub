@@ -138,7 +138,7 @@ test('T7 App inspector: stage modes, queue qualification, history exact target, 
   await page.getByRole('button',{name:'执行历史'}).click();await page.getByRole('button',{name:'查看执行详情'}).click();await page.getByRole('complementary',{name:'任务检验舱'}).waitFor();await page.locator('#execution-old-execution').waitFor();assert.equal(await page.locator('[aria-label="任务检验舱"]').count(),1);assert.equal(await page.locator('#execution-old-execution').count(),1)
   assert.equal(await crumbText(),'工作空间/项目a/任务a/执行历史')
   await page.setViewportSize({width:700,height:900});await page.waitForTimeout(50);layout=await workspaceLayout();assert.equal(layout.gridColumnCount,1);assert.ok(layout.inspector);assert.ok(layout.scrollWidth<=layout.clientWidth+1)
-  await page.getByRole('button',{name:'关闭检验舱'}).click();assert.equal(await page.locator('[aria-label="任务检验舱"]').count(),0);layout=await workspaceLayout();assert.equal(layout.gridColumnCount,1);assert.equal(layout.inspector,null);assert.ok(layout.scrollWidth<=layout.clientWidth+1);assert.equal(await page.evaluate(()=>document.activeElement?.textContent?.trim()),'查看执行详情')
+  await page.getByRole('button',{name:'关闭检验舱'}).click();await page.locator('[aria-label="任务检验舱"]').waitFor({state:'detached'});layout=await workspaceLayout();assert.equal(layout.gridColumnCount,1);assert.equal(layout.inspector,null);assert.ok(layout.scrollWidth<=layout.clientWidth+1);await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='查看执行详情')
 
   await page.getByRole('button',{name:'历史任务',exact:true}).click()
   const retry=page.getByRole('alert').filter({hasText:'历史任务读取失败'}).getByRole('button',{name:'重试查询',exact:true})

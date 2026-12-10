@@ -5,6 +5,7 @@ import {createServer} from 'vite'
 
 const harness=`
 import React from 'react'
+import {flushSync} from 'react-dom'
 import {createRoot} from 'react-dom/client'
 import {Shell,usePageNavigationBlock} from '/ui/Shell.tsx'
 import {SystemPage} from '/SystemPage.tsx'
@@ -20,7 +21,9 @@ window.draw=({withCurrent=true,dirty=false,active='workspace',projectName='项�
  const props={active,projectName,projects,busy:false,breadcrumb:active==='history'?'任务历史':'项目概览',onNavigate:()=>{},onProject:id=>window.calls.fallback.push(id)}
  if(activeProjectId!==undefined)props.activeProjectId=activeProjectId
  if(withCurrent)props.onCurrentProject=id=>window.calls.current.push(id)
- root.render(React.createElement(Shell,props,React.createElement(React.Fragment,null,React.createElement(Blocker,{dirty}),React.createElement('p',null,'内容'))))
+ flushSync(()=>{
+  root.render(React.createElement(Shell,props,React.createElement(React.Fragment,null,React.createElement(Blocker,{dirty}),React.createElement('p',null,'内容'))))
+ })
 }
 window.draw()
 window.saved='原始文字'

@@ -3,6 +3,7 @@ import {HistoryPage} from './history/HistoryPage'
 import {FlowPanel} from './lifecycle/FlowPanel'
 import {InspectorWorkspace,TaskInspector,type TaskInspectorProps} from './lifecycle/TaskInspector'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {flushSync} from 'react-dom'
 import {targetSection,taskAttention} from '../shared/projects'
 import type {ProjectDetail,ProjectSummary,ProjectTaskAttention,ProjectOpenTarget} from '../shared/projects'
 import {SystemPage} from './SystemPage'
@@ -100,7 +101,14 @@ function Workspace(){
  },[loading,creating,editor,pageKey,view,historyTarget,historyAnchor])
  const editing=creating||!!editor
  function openHistory(item:HistoryItem|TaskSearchItem,anchor:HTMLElement){rememberScroll();setHistoryFocus(document.activeElement instanceof HTMLElement?document.activeElement:null);setHistoryAnchor(anchor);setHistoryTarget(item);setInspector(null);clearNotice()}
- function closeHistory(){positions.current.set('history',contentEl()?.scrollTop??0);setHistoryTarget(null);setHistoryAnchor(null);requestAnimationFrame(()=>historyFocus?.focus({preventScroll:true}))}
+ function closeHistory(){
+  positions.current.set('history',contentEl()?.scrollTop??0)
+  // Commit the close before TaskInspector schedules focus restoration.
+  flushSync(()=>{
+   setHistoryTarget(null)
+   setHistoryAnchor(null)
+  })
+ }
  function closeInspector(){setInspector(null);focusRestore.current?.()}
  function openInspector(taskId:string,initialSection:TaskSection='requirements',initialPurpose?:TaskInspectorProps['initialPurpose']){
   const trigger=document.activeElement instanceof HTMLElement?document.activeElement:null

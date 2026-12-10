@@ -7,6 +7,7 @@ import {createServer} from 'vite'
 
 const harness=`
 import React,{useState} from 'react'
+import {flushSync} from 'react-dom'
 import {createRoot} from 'react-dom/client'
 import {FormPanel} from '/projects/FormPanel.tsx'
 import {ResultForm} from '/lifecycle/ResultForm.tsx'
@@ -38,7 +39,9 @@ function Harness({options}){
 let generation=0
 window.mount=options=>{
  window.saveCalls=[];window.readCalls=[];window.refreshCalls=[]
- root.render(React.createElement(Harness,{key:++generation,options:{receiptEnabled:true,save:[],receipts:[],refreshFailures:0,...options}}))
+ flushSync(()=>{
+  root.render(React.createElement(Harness,{key:++generation,options:{receiptEnabled:true,save:[],receipts:[],refreshFailures:0,...options}}))
+ })
 }
 // 使用真实结果登记组件，仅替换生命周期传输边界；不修改系统剪贴板。
 window.mountConflict=({replay=false,readFailure=false,clipboardFailure=false}={})=>{
@@ -60,7 +63,9 @@ window.mountConflict=({replay=false,readFailure=false,clipboardFailure=false}={}
   recordReceipt:async payload=>{window.readCalls.push(structuredClone(payload));return outcome('NOT_FOUND')},
   detail:async payload=>{window.detailCalls.push(structuredClone(payload));return readFailure&&window.detailCalls.length===1?outcome('STORAGE_ERROR'):{ok:true,value:latest}},
  }}
- root.render(React.createElement(ResultForm,{key:++generation,flow:initial,initialPurpose:'verification',onSaved:async()=>window.refreshCalls.push(true),onClose(){}}))
+ flushSync(()=>{
+  root.render(React.createElement(ResultForm,{key:++generation,flow:initial,initialPurpose:'verification',onSaved:async()=>window.refreshCalls.push(true),onClose(){}}))
+ })
 }
 `
 
@@ -195,7 +200,7 @@ test('result form recovers writes safely and leaves ordinary forms unchanged',{t
   })
   await t.test('conflict during safe replay preserves the original write and forces explicit review before a new request',async()=>{
    await fillConflict({replay:true})
-   await button('查询或安全重试原请求').waitFor();await retry()
+   await retry()
    await comparison().getByText('允许修改范围',{exact:true}).waitFor()
    await button('复制冲突草稿').click();await comparison().getByText('已复制冲突草稿。',{exact:true}).waitFor()
    const copied=JSON.parse((await page.evaluate(()=>window.copiedDrafts))[0])

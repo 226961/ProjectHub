@@ -6,6 +6,7 @@ import { createServer } from 'vite'
 
 const harness = `
 import React from 'react'
+import {flushSync} from 'react-dom'
 import {createRoot} from 'react-dom/client'
 import {ProjectEditor} from '/projects/Editors.tsx'
 const root=createRoot(document.getElementById('root'))
@@ -26,7 +27,9 @@ window.mountTask=({kind='task',status='ACCEPTED',conflict=false,interrupted=fals
   projects:{saveTask:save,transitionTask:save,detail:async key=>{window.reads.push(key);return {ok:true,value:latest}}},
   receipts:{read:async key=>{window.receipts.push(key);return {ok:true,value:{id:task.id}}}},
  }
- root.render(React.createElement(ProjectEditor,{key:++generation,detail,editor:{kind,item:task},onCancel(){},onSaved:async()=>++window.saved}))
+ flushSync(()=>{
+  root.render(React.createElement(ProjectEditor,{key:++generation,detail,editor:{kind,item:task},onCancel(){},onSaved:async()=>++window.saved}))
+ })
 }
 `
 
@@ -107,16 +110,18 @@ test('任务影响确认和重开表单',{timeout:45000},async t=>{
   await t.test('可逆阻塞与显式离开已验收状态使用不同界面和契约',async()=>{
    await mount({kind:'task-status'})
    await field('新任务状态').selectOption('BLOCKED')
-   assert.equal(await reopenAck().count(),0)
    await field('变更原因（必填）').fill('外部环境暂不可用')
+   assert.equal(await reopenAck().count(),0)
    await button('确认任务状态').click();await waitSaved()
    assert.equal((await calls())[0].reopen_confirmed,undefined)
    await mount({kind:'task-status',status:'BLOCKED',conflict:true})
    await field('新任务状态').selectOption('IN_PROGRESS')
+   await reopenReason().waitFor()
    assert.equal(await button('确认任务状态').isDisabled(),true)
    await reopenReason().fill('恢复开发需更新原交付');await reopenAck().check()
    await button('确认任务状态').click()
    await button('确认已核对，继续编辑').click()
+   await button('等待重核').waitFor({state:'detached'})
    assert.equal(await field('新任务状态').inputValue(),'IN_PROGRESS')
    assert.equal(await reopenAck().isChecked(),false);assert.equal((await calls()).length,1)
    await reopenAck().check();await button('确认任务状态').click();await waitSaved()
@@ -129,6 +134,7 @@ test('任务影响确认和重开表单',{timeout:45000},async t=>{
    const round=()=>page.getByRole('region',{name:'新工作轮次影响'})
    await mount({kind:'task-status',status:'PLANNED'})
    await field('新任务状态').selectOption('IN_PROGRESS')
+   await round().waitFor()
    assert.match(await round().innerText(),/old-execution.*轮次 3 → 4.*原执行、验证及验收记录保留/)
    assert.equal(await reopenAck().count(),0)
    await button('确认任务状态').click();await waitSaved()
@@ -137,8 +143,10 @@ test('任务影响确认和重开表单',{timeout:45000},async t=>{
    assert.equal(await round().count(),0)
    await mount({kind:'task-status',status:'BLOCKED'})
    await field('新任务状态').selectOption('RESUME')
+   await page.locator('textarea:not([required])').waitFor()
    assert.equal(await round().count(),0);assert.equal(await reopenAck().count(),0)
    await field('新任务状态').selectOption('IN_PROGRESS')
+   await reopenAck().waitFor()
    assert.equal(await round().count(),0);assert.equal(await reopenAck().count(),1)
   })
   await t.test('状态提交响应中断后读取原请求回执',async()=>{
