@@ -18,12 +18,14 @@ const tasks={a:[makeTask('a','task-a','任务a','VERIFIED')],b:[makeTask('b','ta
 const details=Object.fromEntries(projects.map(project=>[project.id,{project,tasks:tasks[project.id],phases:[{id:'phase-'+project.id,project_id:project.id,name:'阶段 '+project.id,goal:'阶段目标',position:0,revision:1,created_at:'',updated_at:''}],requirements:[],history:[],action_summary,progress:{task_count:1,regular_task_count:1,status_counts:counts},phase_progress:{['phase-'+project.id]:{task_count:1,regular_task_count:1,status_counts:counts}},unassigned_progress:{task_count:0,regular_task_count:0,status_counts:counts},pending_acceptance_task_ids:project.id==='a'?['task-a']:[]}]))
 const flow=(projectId,taskId,ready=true)=>{const task=details[projectId].tasks[0];const executions=task.current_execution_id?[{id:task.current_execution_id,project_id:projectId,task_id:taskId,work_epoch:2,actor:'测试',outcome:'SUCCESS',summary:'成功执行',state:'已实现',snapshot_id:null,created_at:'2026-11-23T00:00:00Z'},...(projectId==='a'?[historyExecution]:[])]:[];return {task,snapshots:savedSnapshot?[savedSnapshot]:[],executions,verifications:[],acceptances:[],coverage:{work_epoch:2,execution_id:task.current_execution_id,task_scope:'范围',declared_scopes:[],full_pass_ids:ready?['verification-'+taskId]:[],unresolved_failure_ids:[],ready,missing:ready?[]:['缺少全范围验证']}}}
 const historyExecution={id:'old-execution',project_id:'a',task_id:'task-a',work_epoch:1,actor:'历史测试',outcome:'FAILED',summary:'历史执行摘要',state:'旧状态',snapshot_id:null,created_at:'2026-11-22T00:00:00Z',project_name:'项目a',task_title:'任务a',task_status:'VERIFIED',current_work_epoch:2,current_execution_id:'execution-task-a'}
-let qualification=true,draftDelay=0,savedSnapshot=null,snapshotSaveCalls=0,recordCalls=0,recordPayload=null,blockedProjectReads=null
-let failRestoredProjectRead=false
+let qualification=true,savedSnapshot=null,snapshotSaveCalls=0,recordCalls=0,recordPayload=null,blockedProjectReads=null
+let blockedDraft=null,failRestoredProjectRead=false
 window.rejectHistoryTasks=true
-const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const gate=()=>{let resolve,reject;const promise=new Promise((res,rej)=>{resolve=res;reject=rej});return {promise,resolve,reject}}
-window.mock={calls:[],projectReadBlocked:false,qualification(value){qualification=value;details.a.pending_acceptance_task_ids=value?['task-a']:[]},delayDraft(value){draftDelay=value},holdProjectReads(){blockedProjectReads=gate();this.projectReadBlocked=false},releaseProjectReadFailure(){const current=blockedProjectReads;blockedProjectReads=null;current?.reject(new Error('模拟项目回读失败'))},snapshotSaveCount(){return snapshotSaveCalls},recordCount(){return recordCalls},recordPayload(){return recordPayload},reset(){this.calls=[];savedSnapshot=null;snapshotSaveCalls=0;recordCalls=0;recordPayload=null;blockedProjectReads=null;this.projectReadBlocked=false}}
+window.mock={calls:[],projectReadBlocked:false,qualification(value){qualification=value;details.a.pending_acceptance_task_ids=value?['task-a']:[]},
+ holdDraft(){blockedDraft=gate()},
+ releaseDraft(){blockedDraft.resolve();blockedDraft=null},
+ holdProjectReads(){blockedProjectReads=gate();this.projectReadBlocked=false},releaseProjectReadFailure(){const current=blockedProjectReads;blockedProjectReads=null;current?.reject(new Error('模拟项目回读失败'))},snapshotSaveCount(){return snapshotSaveCalls},recordCount(){return recordCalls},recordPayload(){return recordPayload},reset(){this.calls=[];savedSnapshot=null;snapshotSaveCalls=0;recordCalls=0;recordPayload=null;blockedProjectReads=null;this.projectReadBlocked=false}}
 window.projectHub={
  data:{recent:async()=>({ok:true,value:[]}),
   chooseRestore:async()=>({ok:true,value:{token:'preview',directory:'D:/fixture',replaces:'替换数据',manifest:{format:2,references:{count:80},created_at:'2026-12-09T00:00:00Z',app_version:'test',schema_version:12}}}),
@@ -42,7 +44,7 @@ window.projectHub={
   if(current){window.mock.projectReadBlocked=true;try{await current.promise}finally{if(blockedProjectReads===current)blockedProjectReads=null;window.mock.projectReadBlocked=false}}
   return {ok:true,value:projects}
  },detail:async({project_id})=>{window.mock.calls.push('detail:'+project_id);return {ok:true,value:{...details[project_id],pending_acceptance_task_ids:project_id==='a'&&qualification?['task-a']:[]}}},saveProject:async()=>({ok:true,value:{id:'new'}}),savePhase:async()=>({ok:true,value:{id:'phase'}}),saveTask:async()=>({ok:true,value:{id:'task'}}),setProjectStatus:async()=>({ok:true,value:{id:'project'}}),setMainline:async()=>({ok:true,value:{id:'mainline'}}),transitionTask:async()=>({ok:true,value:{id:'task'}})},
- flow:{detail:async({project_id,task_id})=>{window.mock.calls.push('flow:'+project_id+':'+task_id);return {ok:true,value:flow(project_id,task_id,project_id==='c'?false:qualification)}},draft:async()=>{await wait(draftDelay);return {ok:true,value:'任务草稿'}},saveSnapshot:async input=>{snapshotSaveCalls+=1;if(!savedSnapshot)savedSnapshot={id:'snapshot',project_id:input.project_id,task_id:input.task_id,created_at:'2026-11-24T00:00:00Z',template_version:'test',body:input.body};return {ok:true,value:{id:'snapshot'}}},copySnapshot:async()=>({ok:true,value:null}),exportSnapshot:async()=>({ok:true,value:true}),copyReferences:async()=>({ok:true,value:null}),record:async input=>{
+ flow:{detail:async({project_id,task_id})=>{window.mock.calls.push('flow:'+project_id+':'+task_id);return {ok:true,value:flow(project_id,task_id,project_id==='c'?false:qualification)}},draft:async()=>{await blockedDraft?.promise;return {ok:true,value:'任务草稿'}},saveSnapshot:async input=>{snapshotSaveCalls+=1;if(!savedSnapshot)savedSnapshot={id:'snapshot',project_id:input.project_id,task_id:input.task_id,created_at:'2026-11-24T00:00:00Z',template_version:'test',body:input.body};return {ok:true,value:{id:'snapshot'}}},copySnapshot:async()=>({ok:true,value:null}),exportSnapshot:async()=>({ok:true,value:true}),copyReferences:async()=>({ok:true,value:null}),record:async input=>{
   recordCalls+=1;recordPayload=input
   if(input.project_id==='c')tasks.c[0]={...tasks.c[0],revision:7,status:'ACCEPTED'}
   return {ok:true,value:{id:'receipt'}}
@@ -117,7 +119,17 @@ test('T7 App inspector: stage modes, queue qualification, history exact target, 
   assert.equal(await statusForm.getByLabel('新任务状态').inputValue(),'ACCEPTED')
   await statusForm.getByRole('button',{name:'取消编辑（不保存）',exact:true}).click()
   await page.getByRole('button',{name:'项目总览'}).click();await page.getByLabel('切换当前项目').selectOption('a');await page.getByRole('button',{name:'阶段与任务'}).click();await page.getByRole('button',{name:'查看任务详情'}).first().click();await page.getByRole('complementary',{name:'任务检验舱'}).waitFor()
-  await page.getByRole('button',{name:'要求与依据'}).click();await page.evaluate(()=>window.mock.delayDraft(300));const generate=page.getByRole('button',{name:'生成最新交接草稿'});await generate.click();const close=page.getByRole('button',{name:'关闭检验舱'});assert.equal(await close.isDisabled(),true);assert.equal(await page.getByRole('button',{name:'要求与依据'}).isDisabled(),true);assert.equal(await page.getByRole('button',{name:'项目总览'}).isDisabled(),true);await page.getByRole('textbox',{name:'交接正文'}).waitFor();await page.getByRole('textbox',{name:'交接正文'}).fill('填写后的交接草稿')
+  const requirementsTab=page.getByRole('button',{name:'要求与依据'})
+  const overview=page.getByRole('button',{name:'项目总览'})
+  const close=page.getByRole('button',{name:'关闭检验舱'})
+  await requirementsTab.click()
+  await page.evaluate(()=>window.mock.holdDraft())
+  await page.getByRole('button',{name:'生成最新交接草稿'}).click()
+  await overview.and(page.locator(':disabled')).waitFor()
+  assert.equal(await close.isDisabled(),true)
+  assert.equal(await requirementsTab.isDisabled(),true)
+  await page.evaluate(()=>window.mock.releaseDraft())
+  await page.getByRole('textbox',{name:'交接正文'}).fill('填写后的交接草稿')
   await close.click();assert.equal(await page.getByRole('alert').filter({hasText:'有未保存的输入'}).count(),1);await page.getByRole('button',{name:'继续编辑'}).click();assert.equal(await page.getByRole('complementary',{name:'任务检验舱'}).count(),1);assert.equal(await page.getByRole('textbox',{name:'交接正文'}).inputValue(),'填写后的交接草稿');await close.click();assert.equal(await page.getByRole('alert').filter({hasText:'有未保存的输入'}).count(),1);await page.getByRole('button',{name:'放弃未保存内容'}).click();assert.equal(await page.getByRole('complementary',{name:'任务检验舱'}).count(),0);assert.equal(await page.evaluate(()=>document.activeElement?.textContent?.trim()),'查看任务详情')
   await page.getByRole('button',{name:'查看任务详情'}).first().click();await page.getByRole('complementary',{name:'任务检验舱'}).waitFor();await close.click();assert.equal(await page.getByRole('complementary',{name:'任务检验舱'}).count(),0)
   await page.getByRole('button',{name:'查看任务详情'}).first().click();await page.getByRole('complementary',{name:'任务检验舱'}).waitFor();await page.keyboard.press('Escape');assert.equal(await page.getByRole('complementary',{name:'任务检验舱'}).count(),0)
