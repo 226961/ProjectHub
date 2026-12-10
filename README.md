@@ -2,7 +2,7 @@
 
 本地优先的个人项目管理与交接记录桌面应用。它记录项目目标、阶段、任务、需求池和当前主线，保存不可变的交接快照，并把“执行 / 验证 / 人工验收”分开登记。工具不会自动运行 AI、不会替用户验收，也不提供云端同步。
 
-当前公开版本：`v1.3.2`。[下载 Windows 免安装包和安装包](https://github.com/226961/ProjectHub/releases/tag/v1.3.2)，使用方式、验证范围和限制见 [v1.3.2 发布说明](docs/Release说明-v1.3.2.md)。历史版本见 [v1.3.1 发布说明](docs/Release说明-v1.3.1.md)、[v1.3.0 发布说明](docs/Release说明-v1.3.0.md)、[v1.2.0 发布说明](docs/Release说明-v1.2.0.md)、[v1.0.0 发布说明](docs/Release说明-v1.0.0.md)和 [v1.1.0 本地发布说明](docs/Release说明-v1.1.0.md)（1.1.0 未公开发布）。
+当前公开版本为 `v1.3.3`。[下载 Windows 免安装包和安装包](https://github.com/226961/ProjectHub/releases/tag/v1.3.3)，使用方式、验证范围和限制见 [v1.3.3 发布说明](docs/release-v1.3.3.md)。历史版本见 [v1.3.2 发布说明](docs/Release说明-v1.3.2.md)、[v1.3.1 发布说明](docs/Release说明-v1.3.1.md)、[v1.3.0 发布说明](docs/Release说明-v1.3.0.md)、[v1.2.0 发布说明](docs/Release说明-v1.2.0.md)、[v1.0.0 发布说明](docs/Release说明-v1.0.0.md)和 [v1.1.0 本地发布说明](docs/Release说明-v1.1.0.md)（1.1.0 未公开发布）。
 
 ## 架构与 AI 能力（Eval v3）
 
@@ -18,7 +18,7 @@ flowchart LR
 
 - **本地向量检索**：支持 `bge-m3` ONNX 推理；也可配置 OpenAI 兼容 Embedding，结合 SQLite FTS5，通过 RRF 融合排序。
 - **结构化证据核对**：Python 调用兼容 Chat Completions 的模型并校验结构化结果；任务状态仍由 Rust 规则和用户控制。
-- **MCP 工具服务**：Rust 提供 stdio MCP 接口，默认只读；写入需显式启用，人工验收和整库恢复始终受限。当前 1.3.2 支持项目、阶段、任务、主线和记忆管理；1.2.0 包仅开放执行与验证登记。接入方式见[工程运行说明](docs/工程运行说明.md#41-本地-mcp-接入)。
+- **MCP 工具服务**：Rust 提供 stdio MCP 接口，默认只读；写入需显式启用，人工验收和整库恢复始终受限。支持项目、阶段、任务、主线和记忆管理；1.2.0 包仅开放执行与验证登记。接入方式见[工程运行说明](docs/工程运行说明.md#41-本地-mcp-接入)。
 - **数据边界**：业务数据保存在本地 SQLite；AI 模型调用仅在配置外部服务时发生。使用外部 MCP 客户端时，避免提供真实项目隐私数据。
 
 ### Eval v3 实测指标
@@ -33,7 +33,7 @@ flowchart LR
 [模型评测面板旧版截图](docs/model-evaluation.png)展示了本次评测的样本数和 Hybrid 准确率，页面现已扩展为两组指标对照。
 
 - 技术栈：Tauri 2 + Rust + SQLite；前端 React 19 + TypeScript + Vite；Python 3.11+。
-- 平台：Windows x64，需要 WebView2。公开的 1.3.2 提供未签名免安装包和 Windows 安装包；安装包使用和验证范围见[工程运行说明](docs/工程运行说明.md#9-windows-安装候选)。当前没有自动更新或云服务。
+- 平台：Windows x64，需要 WebView2。提供未签名免安装包和 Windows 安装包；安装包使用和验证范围见[工程运行说明](docs/工程运行说明.md#9-windows-安装候选)。当前没有自动更新或云服务。
 - 定位：单人本地使用，界面语言为中文。
 
 ## 获取与启动
@@ -42,7 +42,7 @@ flowchart LR
 
 ### 方式 A：使用已发布构建包（推荐）
 
-从 [v1.3.2 GitHub Release](https://github.com/226961/ProjectHub/releases/tag/v1.3.2) 下载 Windows x64 安装包或免安装 ZIP，按[发布说明](docs/Release说明-v1.3.2.md)校验下载的文件。
+从 [v1.3.3 GitHub Release](https://github.com/226961/ProjectHub/releases/tag/v1.3.3) 下载 Windows x64 安装包或免安装 ZIP，按[发布说明](docs/release-v1.3.3.md)校验下载的文件。
 
 - 下载**安装版**后运行安装包，从开始菜单打开 ProjectHub。数据位于 `%LOCALAPPDATA%/ProjectHubData/live/`。迁入旧便携版记录前，先备份两边已有的数据。详见 [Windows 安装与迁移说明](docs/工程运行说明.md#9-windows-安装候选)。
 - 下载**免安装版**后解压完整 `ProjectHub` 目录，保留其中的 `release/` 结构，再双击 `启动 ProjectHub.cmd`。数据位于解压目录下的 `data/tauri/live/`。
@@ -56,7 +56,7 @@ flowchart LR
 1. 安装 Node.js 24、npm 11、Rust 工具链、WebView2、Python 3.11+ 和 uv。
 2. 在仓库根目录依次运行 `npm ci` 和 `uv sync --directory python --locked` 安装依赖。
 3. 类型检查：`npm run typecheck`
-4. 构建候选程序：`npm run build`。该命令执行类型检查、Vite 和 Rust release 构建，输出到 `release/tauri-v<版本号>-candidate/`（当前源码为 `tauri-v1.3.2-candidate/`），不替换日常正式包。
+4. 构建候选程序：`npm run build`。该命令执行类型检查、Vite 和 Rust release 构建，输出到 `release/tauri-v<版本号>-candidate/`，不替换日常正式包。
 5. 试用候选：`npm run tauri:candidate`
 
 开发模式用 `npm run dev`，数据目录为 `data/tauri/dev`。所有数据都写在工程根的 `data/tauri/` 下，`live`、`candidate`、`dev` 互相隔离；该目录已被 Git 忽略，不会上传。
