@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from projecthub_ai.llm_client import RawEmbeddings
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -107,6 +109,15 @@ def test_history_comparison_distinguishes_recall_from_evidence() -> None:
         assert records["H06"]["actual"] == "PASS"
 
     assert report["oracle"]["verdict_accuracy"] == 100.0
+
+
+@pytest.mark.parametrize("query", ["abcdefghijklmnopqrstuvwxyz0123456789 退出 草稿", "退出 草稿"])
+def test_history_recall_uses_synonyms_when_original_trigrams_miss(query: str) -> None:
+    """Recall a draft rule from synonyms when the original trigrams cannot match it."""
+    eval_mod = _load_eval_module()
+    docs = [{"doc_id": 1, "title": "进程终止恢复", "content": "下次启动恢复未提交的草稿"}]
+
+    assert [doc["doc_id"] for doc in eval_mod._recall_history(query, docs)] == [1]
 
 
 def test_history_comparison_separates_vector_reranking_from_bm25() -> None:

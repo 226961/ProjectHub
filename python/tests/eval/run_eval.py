@@ -221,8 +221,12 @@ def load_dataset(path: Path) -> list[dict[str, Any]]:
 
 def _recall_history(query: str, docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """对合成历史执行隔离的 FTS5 trigram/BM25 召回，返回带实际名次的候选。"""
-    match = shared_fts5_trigram_query(query)
-    if not match:
+    match_queries = (
+        shared_fts5_trigram_query(variant)
+        for variant in expand_shared_query_synonyms(query)
+    )
+    statements = dict.fromkeys(match for match in match_queries if match)
+    if not statements:
         return []
 
     docs_by_id = {doc["doc_id"]: doc for doc in docs}
@@ -232,12 +236,8 @@ def _recall_history(query: str, docs: list[dict[str, Any]]) -> list[dict[str, An
             "INSERT INTO history(rowid, title, content) VALUES (?, ?, ?)",
             [(doc["doc_id"], doc["title"], doc["content"]) for doc in docs],
         )
-        statements = [
-            shared_fts5_trigram_query(variant)
-            for variant in (query, *expand_shared_query_synonyms(query)[1:])
-        ]
         ranks: dict[int, int] = {}
-        for statement in dict.fromkeys(statement for statement in statements if statement):
+        for statement in statements:
             for rank, (doc_id,) in enumerate(
                 db.execute(
                     "SELECT rowid FROM history WHERE history MATCH ? ORDER BY bm25(history), rowid LIMIT 32",

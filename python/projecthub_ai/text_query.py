@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 
-MAX_QUERY_CHARS = 500
 MAX_FTS_TERMS = 24
 SYNONYM_GROUPS = (
     ("关闭", "关掉", "退出", "终止", "关闭软件", "关掉软件", "退出程序", "退出软件", "进程终止"),
@@ -25,14 +24,10 @@ def matching_synonym_groups(query: str) -> list[tuple[str, ...]]:
 
 
 def expand_query_synonyms(query: str) -> list[str]:
-    """Return bounded lexical variants only when at least two semantic groups match."""
+    """Keep synonyms within the FTS term budget when at least two groups match."""
     if len(matching_synonym_groups(query)) < 2:
         return [query]
-    return [query] + [
-        expanded
-        for phrase in SYNONYM_EXPANSIONS
-        if len(expanded := f"{query} {phrase}") <= MAX_QUERY_CHARS
-    ]
+    return [query, *(f"{phrase} {query}" for phrase in SYNONYM_EXPANSIONS)]
 
 
 def fts5_trigram_query(query: str) -> str | None:

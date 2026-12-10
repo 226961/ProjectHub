@@ -175,6 +175,19 @@ fn synonym_recall_finds_draft_decision_before_vector_reranking() {
         .unwrap()
         .iter()
         .any(|doc| doc["source_id"] == decision));
+    let long_query = "abcdefghijklmnopqrstuvwxyz0123456789 退出 草稿";
+    let long_query_at_limit = format!("{} 退出 草稿", "abcdefghijklmnopqrstuvwxyz".repeat(19));
+    for query in [long_query, long_query_at_limit.as_str()] {
+        let expanded = retrieval::worker_request(&prepared(&mut f, query));
+        assert!(
+            expanded["documents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|doc| doc["source_id"] == decision),
+            "Missing draft decision for {query}"
+        );
+    }
     let literal = retrieval::worker_request(&prepared(&mut f, "进程终止后下次启动必须还原未提交的草稿"));
     assert!(literal["documents"]
         .as_array()

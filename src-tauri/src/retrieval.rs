@@ -27,7 +27,7 @@ const QUERY_SYNONYM_EXPANSIONS: &[&str] = &[
 ];
 const QUERY_CONTENT_MARKERS: &[&str] = &["草稿", "未提交", "未保存", "临时编辑", "刚写的内容", "输入"];
 
-/// Expand a query only when it also refers to unsaved editable content.
+/// Expand queries about unsaved content, keeping synonyms within the FTS term budget.
 fn expanded_queries(query: &str) -> Vec<String> {
     let mut result = vec![query.to_owned()];
     if !QUERY_CONTENT_MARKERS.iter().any(|phrase| query.contains(phrase)) {
@@ -41,10 +41,7 @@ fn expanded_queries(query: &str) -> Vec<String> {
         return result;
     }
     for phrase in QUERY_SYNONYM_EXPANSIONS {
-        let expanded = format!("{query} {phrase}");
-        if expanded.chars().count() <= MAX_QUERY_CHARS {
-            result.push(expanded);
-        }
+        result.push(format!("{phrase} {query}"));
     }
     result
 }
