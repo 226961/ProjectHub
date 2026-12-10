@@ -4,7 +4,7 @@ use crate::database::{
 use crate::error::{AppError, AppResult};
 use crate::paths::independent_file as regular_file;
 use chrono::{DateTime, SecondsFormat, Utc};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{params, Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -19,6 +19,18 @@ use uuid::Uuid;
 
 const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
 const REPLACES: &str = "替换全部管理器项目、任务、交接、执行与设置；不是合并，不恢复项目源码。";
+const REVISION_TABLES: &[&str] = &[
+    "projects",
+    "project_phases",
+    "tasks",
+    "requirements",
+    "decisions",
+    "project_memories",
+    "memory_issues",
+    "session_indexes",
+    "key_paths",
+];
+const RESTORE_REVISION_KEY: &str = "restore_revision_watermark";
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,7 +40,14 @@ struct Manifest {
     app_version: String,
     created_at: String,
     database_sha256: String,
-    references: Vec<String>,
+    references: ManifestReferences,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum ManifestReferences {
+    Listed(Vec<String>),
+    Summary { count: usize },
 }
 
 struct Preview {
@@ -54,6 +73,7 @@ impl DataManager {
         }
     }
 
+    /// Create a complete backup in a new directory and remove partial output on failure.
     pub fn backup(&mut self, db: &mut Database, directory: &Path) -> AppResult<Value> {
         let parent = selected_directory(directory)?;
         let conn = db.connection()?;
@@ -67,56 +87,78 @@ impl DataManager {
             Uuid::new_v4()
         ));
         fs::create_dir(&directory)?; // Exclusive: never merge with an existing backup.
-        let database = directory.join("database.sqlite");
-        create_snapshot(conn, &database)?;
-        // Read the references from the same snapshot, not a potentially newer live state.
-        let snapshot = Connection::open_with_flags(&database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        let mut references = Vec::new();
-        let mut seen = HashSet::new();
-        let mut reference_queries = vec![
-            "SELECT directory FROM projects WHERE directory IS NOT NULL ORDER BY rowid",
-            "SELECT \"references\" FROM verifications WHERE length(\"references\")>0 ORDER BY rowid",
-        ];
-        if schema >= 6 {
-            reference_queries.push("SELECT reference FROM session_indexes WHERE length(reference)>0 ORDER BY rowid");
-            reference_queries.push("SELECT value FROM context_snapshots, json_each(context_snapshots.source_refs) ORDER BY context_snapshots.rowid, json_each.key");
-        }
-        if schema >= 7 {
-            reference_queries.push("SELECT relative_path FROM verification_file_fingerprints ORDER BY rowid");
-        }
-        if schema >= 8 {
-            reference_queries.push("SELECT path FROM key_paths ORDER BY rowid");
-        }
-        if schema >= 9 {
-            reference_queries.push("SELECT json_extract(decision_json,'$.references') FROM closeout_records WHERE length(json_extract(decision_json,'$.references'))>0 ORDER BY rowid");
-        }
-        for sql in reference_queries {
-            let mut query = snapshot.prepare(sql)?;
-            for value in query.query_map([], |row| row.get::<_, String>(0))? {
-                let value = value?;
-                if seen.insert(value.clone()) { references.push(value); }
+        let result = (|| -> AppResult<Value> {
+            let database = directory.join("database.sqlite");
+            create_snapshot(conn, &database)?;
+            // Read the references from the same snapshot, not a potentially newer live state.
+            let snapshot = Connection::open_with_flags(&database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            let mut references = Vec::new();
+            let mut seen = HashSet::new();
+            let mut reference_queries = vec![
+                "SELECT directory FROM projects WHERE directory IS NOT NULL ORDER BY rowid",
+                "SELECT \"references\" FROM verifications WHERE length(\"references\")>0 ORDER BY rowid",
+            ];
+            if schema >= 6 {
+                reference_queries.push("SELECT reference FROM session_indexes WHERE length(reference)>0 ORDER BY rowid");
+                reference_queries.push("SELECT value FROM context_snapshots, json_each(context_snapshots.source_refs) ORDER BY context_snapshots.rowid, json_each.key");
             }
+            if schema >= 7 {
+                reference_queries.push("SELECT relative_path FROM verification_file_fingerprints ORDER BY rowid");
+            }
+            if schema >= 8 {
+                reference_queries.push("SELECT path FROM key_paths ORDER BY rowid");
+            }
+            if schema >= 9 {
+                reference_queries.push("SELECT json_extract(decision_json,'$.references') FROM closeout_records WHERE length(json_extract(decision_json,'$.references'))>0 ORDER BY rowid");
+            }
+            for sql in reference_queries {
+                let mut query = snapshot.prepare(sql)?;
+                for value in query.query_map([], |row| row.get::<_, String>(0))? {
+                    let value = value?;
+                    if seen.insert(value.clone()) { references.push(value); }
+                }
+            }
+            snapshot.close().map_err(|(_, error)| error)?;
+            let count = references.len();
+            let mut manifest = Manifest {
+                format: 1,
+                schema_version: schema,
+                app_version: self.app_version.clone(),
+                created_at: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+                database_sha256: sha256(&database)?,
+                references: ManifestReferences::Listed(references),
+            };
+            let mut bytes = serde_json::to_vec_pretty(&manifest).map_err(storage_json)?;
+            if bytes.len() as u64 > MAX_MANIFEST_BYTES {
+                // Large manifests retain the count. The snapshot holds the full references.
+                manifest.format = 2;
+                manifest.references = ManifestReferences::Summary { count };
+                bytes = serde_json::to_vec_pretty(&manifest).map_err(storage_json)?;
+            }
+            write_new(&directory.join("manifest.json"), &bytes)?;
+            Ok(json!({"directory": directory, "manifest": manifest}))
+        })();
+        match result {
+            Ok(value) => Ok(value),
+            Err(error) => Err(operation_failure(&directory, error, "备份目录")),
         }
-        snapshot.close().map_err(|(_, error)| error)?;
-        let manifest = Manifest {
-            format: 1,
-            schema_version: schema,
-            app_version: self.app_version.clone(),
-            created_at: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
-            database_sha256: sha256(&database)?,
-            references,
-        };
-        let bytes = serde_json::to_vec_pretty(&manifest).map_err(storage_json)?;
-        if bytes.len() as u64 > MAX_MANIFEST_BYTES {
-            return Err(AppError::storage("引用清单过大，未生成可恢复的备份"));
-        }
-        write_new(&directory.join("manifest.json"), &bytes)?;
-        Ok(json!({"directory": directory, "manifest": manifest}))
     }
 
+    /// Revoke the active preview token and remove its private copy before a new selection.
+    pub fn discard_restore_preview(&mut self) -> AppResult<()> {
+        if let Some(previous) = self.preview.take() {
+            let base = previous.workspace.parent().expect("preview workspace has a parent");
+            if path_exists(base)? {
+                ensure_existing_directory(base)?;
+                remove_operation_directory(&previous.workspace)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Validate and stage a private copy of the selected backup for later confirmation.
     pub fn prepare_restore(&mut self, db: &mut Database, directory: &Path) -> AppResult<Value> {
-        // Starting a new selection revokes the old capability, including failed selections.
-        self.preview = None;
+        self.discard_restore_preview()?;
         db.connection()?;
         let directory = selected_directory(directory)?;
         let live = live_path(db)?;
@@ -137,36 +179,43 @@ impl DataManager {
         let operation = Uuid::new_v4().to_string();
         let workspace = base.join(&operation);
         fs::create_dir(&workspace)?;
-        let staged = workspace.join("candidate.sqlite");
-        copy_new(&database, &staged)?;
-        if sha256(&staged)? != manifest.database_sha256 {
-            return Err(AppError::storage("备份校验和不匹配，当前数据未改变"));
-        }
-        if validate_file(&staged)? != manifest.schema_version {
-            return Err(AppError::storage("清单结构版本与数据库不一致"));
-        }
-        // This workspace has no live restore-state marker. Only the private copy is
-        // migrated, including a pre-upgrade snapshot provided by Database::open.
-        let mut migrated = Database::open(&staged)?;
-        migrated
-            .connection()?
-            .pragma_update(None, "journal_mode", "DELETE")?;
-        migrated.close()?;
-        fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&staged)?
-            .sync_all()?;
-        no_sidecars(&staged)?;
-        if validate_file(&staged)? != SCHEMA_VERSION {
-            return Err(AppError::storage("恢复副本未升级到当前结构版本"));
-        }
+        let result = (|| -> AppResult<String> {
+            let staged = workspace.join("candidate.sqlite");
+            copy_new(&database, &staged)?;
+            if sha256(&staged)? != manifest.database_sha256 {
+                return Err(AppError::storage("备份校验和不匹配，当前数据未改变"));
+            }
+            if validate_file(&staged)? != manifest.schema_version {
+                return Err(AppError::storage("清单结构版本与数据库不一致"));
+            }
+            // This workspace has no live restore-state marker. Only the private copy is
+            // migrated, including a pre-upgrade snapshot provided by Database::open.
+            let mut migrated = Database::open(&staged)?;
+            migrated
+                .connection()?
+                .pragma_update(None, "journal_mode", "DELETE")?;
+            migrated.close()?;
+            fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&staged)?
+                .sync_all()?;
+            no_sidecars(&staged)?;
+            if validate_file(&staged)? != SCHEMA_VERSION {
+                return Err(AppError::storage("恢复副本未升级到当前结构版本"));
+            }
+            sha256(&staged)
+        })();
+        let staged_hash = match result {
+            Ok(hash) => hash,
+            Err(error) => return Err(operation_failure(&workspace, error, "恢复预览目录")),
+        };
         let token = Uuid::new_v4().to_string();
         self.preview = Some(Preview {
             token: token.clone(),
             live,
             workspace,
-            staged_hash: sha256(&staged)?,
+            staged_hash,
             operation,
         });
         Ok(
@@ -227,6 +276,7 @@ impl DataManager {
         let switched = (|| -> AppResult<Value> {
             let source = Connection::open_with_flags(&preview.live, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
             create_snapshot(&source, &recovery)?;
+            let live_revision = highest_revision(&source)?;
             source.close().map_err(|(_, error)| error)?;
             verify_candidate(&candidate, &preview.staged_hash)?;
             write_marker(parent, &preview.operation, "pending")?;
@@ -236,10 +286,11 @@ impl DataManager {
             verify_candidate(&preview.live, &preview.staged_hash)?;
             // Do NOT use Database::open while pending: it would correctly roll back
             // our new live file. No CREATE flag, no migration, no empty fallback.
-            let conn =
+            let mut conn =
                 Connection::open_with_flags(&preview.live, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
             conn.busy_timeout(Duration::from_secs(5))?;
             conn.pragma_update(None, "foreign_keys", true)?;
+            rebase_restored_revisions(&mut conn, live_revision)?;
             conn.pragma_update(None, "journal_mode", "WAL")?;
             inspect(&conn, false)?;
             db.conn = Some(conn);
@@ -286,6 +337,46 @@ impl DataManager {
     }
 }
 
+/// Read the highest revision issued by this database, including across empty restores.
+fn highest_revision(conn: &Connection) -> AppResult<i64> {
+    let mut highest: i64 = conn.query_row(
+        "SELECT coalesce((SELECT CAST(value AS INTEGER) FROM app_settings WHERE key=?1), 0)",
+        [RESTORE_REVISION_KEY],
+        |row| row.get(0),
+    )?;
+    for table in REVISION_TABLES {
+        let revision: i64 = conn.query_row(
+            &format!("SELECT coalesce(max(revision), 0) FROM {table}"),
+            [],
+            |row| row.get(0),
+        )?;
+        highest = highest.max(revision);
+    }
+    Ok(highest)
+}
+
+/// Give restored rows a fresh concurrency token while preserving immutable history.
+fn rebase_restored_revisions(conn: &mut Connection, live_revision: i64) -> AppResult<()> {
+    // Revisions travel through JavaScript numbers and must remain exact.
+    const MAX_SAFE_REVISION: i64 = (1 << 53) - 1;
+    let highest = highest_revision(conn)?.max(live_revision);
+    if highest >= MAX_SAFE_REVISION - 1 {
+        return Err(AppError::storage("数据库修订号超出可恢复范围"));
+    }
+    let revision = highest + 1;
+    let tx = conn.transaction()?;
+    for table in REVISION_TABLES {
+        tx.execute(&format!("UPDATE {table} SET revision=?1"), [revision])?;
+    }
+    tx.execute(
+        "INSERT INTO app_settings(key,value,updated_at) VALUES (?1,?2,?3)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+        params![RESTORE_REVISION_KEY, revision.to_string(), Utc::now().to_rfc3339()],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 fn storage_json(error: serde_json::Error) -> AppError {
     AppError::storage(format!("备份清单格式无效：{error}"))
 }
@@ -311,6 +402,26 @@ fn path_exists(path: &Path) -> AppResult<bool> {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error.into()),
+    }
+}
+
+/// Remove a private operation directory, treating an already missing directory as cleaned.
+fn remove_operation_directory(path: &Path) -> AppResult<()> {
+    match fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Preserve the original operation failure while exposing a cleanup failure and its path.
+fn operation_failure(path: &Path, original: AppError, label: &str) -> AppError {
+    match remove_operation_directory(path) {
+        Ok(()) => original,
+        Err(cleanup) => AppError::storage(format!(
+            "{original}；{label}清理失败，仍保留 {}：{cleanup}",
+            path.display()
+        )),
     }
 }
 
@@ -374,8 +485,10 @@ fn read_manifest(path: &Path) -> AppResult<Manifest> {
         return Err(AppError::storage("备份清单过大"));
     }
     let manifest: Manifest = serde_json::from_slice(&bytes).map_err(storage_json)?;
-    if manifest.format != 1
-        || !(1..=SCHEMA_VERSION).contains(&manifest.schema_version)
+    if !matches!(
+        (manifest.format, &manifest.references),
+        (1, ManifestReferences::Listed(_)) | (2, ManifestReferences::Summary { .. })
+    ) || !(1..=SCHEMA_VERSION).contains(&manifest.schema_version)
         || manifest.app_version.is_empty()
         || !manifest.created_at.ends_with('Z')
         || DateTime::parse_from_rfc3339(&manifest.created_at).is_err()

@@ -155,6 +155,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         tauri::RunEvent::Exit => {
+            // Remove any unconfirmed restore preview before the process exits.
+            if let Ok(mut service) = app.state::<Backend>().service.lock() {
+                if let Err(error) = service.data.discard_restore_preview() {
+                    eprintln!("恢复预览清理失败：{error}");
+                }
+            }
             // 正常退出时回收本应用的常驻 AI 子进程，立即释放本地模型内存。
             project_hub_core::ai_worker::shutdown();
         }

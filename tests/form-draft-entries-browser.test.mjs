@@ -56,7 +56,7 @@ test('项目状态、上下文确认和交接快照保留真实输入与恢复�
  const playwright=process.env.PROJECTHUB_PLAYWRIGHT_MODULE?await import(pathToFileURL(path).href):require('playwright-core')
  const {chromium}=playwright
  const route='/__draft-entries',entry='/__draft-entries.js'
- const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0},plugins:[{name:'draft-entry-harness',resolveId:id=>id===entry?'\0'+entry:null,load:id=>id==='\0'+entry?harness:null,configureServer(server){server.middlewares.use(async(req,res,next)=>{if(req.url!==route)return next();res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml(route,`<!doctype html><div id="root"></div><script type="module" src="${entry}"></script>`))})}}]})
+ const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:12000},plugins:[{name:'draft-entry-harness',resolveId:id=>id===entry?'\0'+entry:null,load:id=>id==='\0'+entry?harness:null,configureServer(server){server.middlewares.use(async(req,res,next)=>{if(req.url!==route)return next();res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml(route,`<!doctype html><div id="root"></div><script type="module" src="${entry}"></script>`))})}}]})
  let browser
  try{
   await server.listen()

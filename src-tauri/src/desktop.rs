@@ -517,8 +517,12 @@ pub fn dispatch(
         "data:backup" | "data:restore-preview" => {
             no_input(input)?;
             {
-                let service = lock_service(service_lock)?;
+                let mut service = lock_service(service_lock)?;
                 service.database.connection()?;
+                if channel == "data:restore-preview" {
+                    // The page clears its old preview even when the picker is canceled.
+                    service.data.discard_restore_preview()?;
+                }
             }
             let title = if channel == "data:backup" {
                 "选择备份保存位置（将创建独立备份目录）"

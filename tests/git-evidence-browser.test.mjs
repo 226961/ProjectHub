@@ -36,7 +36,7 @@ root.render(React.createElement(FlowPanel,{projectId:'p',taskId:'t',initialSecti
 test('Git evidence history, human review, and fingerprint recheck through browser controls',{timeout:60000},async()=>{
  assert.ok(process.env.PROJECTHUB_PLAYWRIGHT_MODULE,'Set PROJECTHUB_PLAYWRIGHT_MODULE to playwright-core/index.mjs')
  const {chromium}=await import(pathToFileURL(process.env.PROJECTHUB_PLAYWRIGHT_MODULE).href)
- const server=await createServer({server:{host:'127.0.0.1',port:0},logLevel:'error',plugins:[{
+ const server=await createServer({server:{host:'127.0.0.1',port:12000},logLevel:'error',plugins:[{
   name:'git-evidence-test',resolveId(id){if(id==='/__evidence.js')return '\0evidence-harness'},load(id){if(id==='\0evidence-harness')return harness},
   configureServer(server){server.middlewares.use(async(req,res,next)=>{if(req.url!=='/__evidence')return next();res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml('/__evidence','<!doctype html><div id="root"></div><script type="module" src="/__evidence.js"></script>'))})},
  }]})

@@ -29,7 +29,7 @@ window.draw()
 test('执行选择、对照、重新渲染与焦点保持',{timeout:60000},async()=>{
  assert.ok(process.env.PROJECTHUB_PLAYWRIGHT_MODULE,'请设置 PROJECTHUB_PLAYWRIGHT_MODULE')
  const {chromium}=await import(pathToFileURL(process.env.PROJECTHUB_PLAYWRIGHT_MODULE).href)
- const server=await createServer({server:{host:'127.0.0.1',port:0},logLevel:'error',plugins:[{
+ const server=await createServer({server:{host:'127.0.0.1',port:12000},logLevel:'error',plugins:[{
   name:'greygreen-history-test',resolveId(id){if(id==='/__greygreen-history.js')return '\0greygreen-history'},load(id){if(id==='\0greygreen-history')return harness},
   configureServer(server){server.middlewares.use(async(req,res,next)=>{if(req.url!=='/__greygreen-history')return next();res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml('/__greygreen-history','<!doctype html><div id="root"></div><script type="module" src="/__greygreen-history.js"></script>'))})},
  }]})

@@ -26,7 +26,7 @@ test('新增类表单的回执接线与错误码保真',{timeout:60000},async t=
  assert.ok(path,'Set PROJECTHUB_PLAYWRIGHT_MODULE to playwright-core/index.mjs')
  const {chromium}=await import(pathToFileURL(path).href)
  const page='/__wiring',entry='/__wiring.js'
- const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0},plugins:[{name:'wiring',resolveId:id=>id===entry?'\0'+entry:null,load:id=>id==='\0'+entry?harness:null,configureServer(server){server.middlewares.use(async(req,res,next)=>{if(req.url!==page)return next();try{res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml(page,`<!doctype html><div id="root"></div><script type="module" src="${entry}"></script>`))}catch(error){next(error)}})}}]})
+ const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:12000},plugins:[{name:'wiring',resolveId:id=>id===entry?'\0'+entry:null,load:id=>id==='\0'+entry?harness:null,configureServer(server){server.middlewares.use(async(req,res,next)=>{if(req.url!==page)return next();try{res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml(page,`<!doctype html><div id="root"></div><script type="module" src="${entry}"></script>`))}catch(error){next(error)}})}}]})
  let browser
  try{
   await server.listen();const exe=process.env.PROJECTHUB_BROWSER_EXECUTABLE

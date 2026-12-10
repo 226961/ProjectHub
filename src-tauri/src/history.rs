@@ -135,10 +135,20 @@ fn time(value: &Option<String>) -> AppResult<Option<String>> {
         })
         .transpose()
 }
+/// Read validation, count and page from one SQLite snapshot.
 pub fn dispatch(conn: &Connection, channel: &str, input: Value) -> AppResult<Value> {
-    if channel == "history:tasks" {
-        return tasks(conn, input);
-    }
+    let tx = conn.unchecked_transaction()?;
+    let value = if channel == "history:tasks" {
+        tasks(&tx, input)?
+    } else {
+        executions(&tx, channel, input)?
+    };
+    tx.commit()?;
+    Ok(value)
+}
+
+/// Read one page from the already-open history transaction.
+fn executions(conn: &Connection, channel: &str, input: Value) -> AppResult<Value> {
     let pending = match channel {
         "history:executions" => false,
         "history:pending-acceptance" => true,

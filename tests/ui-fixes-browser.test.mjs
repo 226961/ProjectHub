@@ -30,7 +30,7 @@ test('界面业务逻辑前三批交互',{timeout:60000},async t=>{
  assert.ok(path,'Set PROJECTHUB_PLAYWRIGHT_MODULE to playwright-core/index.mjs')
  const {chromium}=await import(pathToFileURL(path).href)
  const testPage='/__ui-fixes',entry='/__ui-fixes.js'
- const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0},plugins:[{name:'ui-fixes',resolveId:id=>id===entry?'\0'+entry:null,load:id=>id==='\0'+entry?harness:null,configureServer(server){server.middlewares.use(async(req,res,next)=>{if(req.url!==testPage)return next();try{res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml(testPage,`<!doctype html><div id="root"></div><script type="module" src="${entry}"></script>`))}catch(error){next(error)}})}}]})
+ const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:12000},plugins:[{name:'ui-fixes',resolveId:id=>id===entry?'\0'+entry:null,load:id=>id==='\0'+entry?harness:null,configureServer(server){server.middlewares.use(async(req,res,next)=>{if(req.url!==testPage)return next();try{res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml(testPage,`<!doctype html><div id="root"></div><script type="module" src="${entry}"></script>`))}catch(error){next(error)}})}}]})
  let browser
  try{
   await server.listen();const exe=process.env.PROJECTHUB_BROWSER_EXECUTABLE

@@ -1,7 +1,9 @@
 import {z} from 'zod'
 import type {Result} from './contracts'
 export interface GitStatus {kind:'OK'|'UNBOUND'|'PATH_MISSING'|'UNAVAILABLE'|'NOT_REPOSITORY'|'NO_COMMITS'|'DETACHED'|'ERROR';branch:string|null;commit:string|null;dirty:boolean|null;message:string;checked_at:string}
-export interface BackupManifest {format:1;schema_version:number;app_version:string;created_at:string;database_sha256:string;references:string[]}
+export type BackupManifest = {
+ schema_version:number;app_version:string;created_at:string;database_sha256:string
+} & ({format:1;references:string[]} | {format:2;references:{count:number}})
 export interface BackupInfo {directory:string;manifest:BackupManifest}
 export interface RestorePreview extends BackupInfo {token:string;replaces:string}
 export const gitInput=z.object({project_id:z.uuid()}).strict()

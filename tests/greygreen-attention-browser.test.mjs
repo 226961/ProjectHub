@@ -23,11 +23,12 @@ test('处置队列真实交互、失败重试、分页和请求竞态',{timeout:
  assert.ok(path,'需要 PROJECTHUB_PLAYWRIGHT_MODULE')
  const {chromium}=await import(pathToFileURL(path).href)
  const route='/__attention',entry='/__attention.js'
- const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0},plugins:[{name:'attention-harness',resolveId:id=>id===entry?'\0'+entry:null,load:id=>id==='\0'+entry?harness:null,configureServer(server){server.middlewares.use(async(req,res,next)=>{if(req.url!==route)return next();try{res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml(route,`<!doctype html><div id="root"></div><script type="module" src="${entry}"></script>`))}catch(error){next(error)}})}}]})
+ const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:12000},plugins:[{name:'attention-harness',resolveId:id=>id===entry?'\0'+entry:null,load:id=>id==='\0'+entry?harness:null,configureServer(server){server.middlewares.use(async(req,res,next)=>{if(req.url!==route)return next();try{res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml(route,`<!doctype html><div id="root"></div><script type="module" src="${entry}"></script>`))}catch(error){next(error)}})}}]})
  let browser
  try{
   await server.listen()
-  browser=await chromium.launch({headless:true,executablePath:process.env.PROJECTHUB_BROWSER_EXECUTABLE})
+  const executablePath=process.env.PROJECTHUB_BROWSER_EXECUTABLE
+  browser=await chromium.launch({headless:true,...(executablePath?{executablePath}:{channel:'msedge'})})
   const page=await browser.newPage({viewport:{width:760,height:620}});page.setDefaultTimeout(8000)
   const errors=[];page.on('pageerror',e=>errors.push(e.message))
   await page.goto(new URL(route,server.resolvedUrls.local[0]).href)

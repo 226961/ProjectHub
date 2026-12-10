@@ -367,12 +367,25 @@ pub fn recover_interrupted(file: &Path) -> AppResult<()> {
     fs::remove_file(marker)?;
     Ok(())
 }
+fn sqlite_sidecar(file: &Path, suffix: &str) -> PathBuf {
+    let mut name = file.as_os_str().to_os_string();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// Detect a rollback journal so SQLite can inspect it under the maintenance lock.
+fn rollback_journal_exists(file: &Path) -> AppResult<bool> {
+    match fs::symlink_metadata(sqlite_sidecar(file, "-journal")) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// 校验当前 SQLite 主库及侧车文件的普通文件身份；必须在跨进程锁内执行。
 fn validate_sqlite_family(file: &Path) -> AppResult<()> {
     for suffix in ["", "-wal", "-shm", "-journal"] {
-        let mut name = file.as_os_str().to_os_string();
-        name.push(suffix);
-        let path = PathBuf::from(name);
+        let path = sqlite_sidecar(file, suffix);
         match fs::symlink_metadata(&path) {
             Ok(_) => crate::paths::independent_file(&path)?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -439,9 +452,10 @@ fn migrate(conn: &mut Connection, version: i64) -> AppResult<()> {
     Ok(())
 }
 
-/// 在独占锁内备份旧库并事务升级；校验失败时保留原业务数据与升级前快照。
+/// Inspect and upgrade under the exclusive lock, taking a snapshot before migration.
 fn upgrade(file: &Path, parent: &Path) -> AppResult<()> {
-    let source = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    // SQLite rolls back a hot journal on the first read of a writable connection.
+    let source = connect_existing(file, rollback_journal_exists(file)?)?;
     let version = inspect(&source, false)?;
     if version == SCHEMA_VERSION {
         return Ok(());
@@ -573,11 +587,13 @@ impl Database {
             shared = exclusive.into_shared()?;
         }
         validate_sqlite_family(file)?;
-        let version = {
+        let needs_maintenance = if rollback_journal_exists(file)? {
+            true
+        } else {
             let source = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-            inspect(&source, false)?
+            inspect(&source, false)? < SCHEMA_VERSION
         };
-        if version < SCHEMA_VERSION || parent.join("restore-state.json").exists() {
+        if needs_maintenance || parent.join("restore-state.json").exists() {
             drop(shared);
             let exclusive = acquire_db_lock(file, LockMode::Exclusive, timeout)?;
             validate_sqlite_family(file)?;

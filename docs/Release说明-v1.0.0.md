@@ -1,6 +1,6 @@
 # Project Hub v1.0.0
 
-这是 Project Hub v1.0.0 的历史本地交付记录，源码基线由当时的本地 Git tag `v1.0.0` 标记；该版本没有 GitHub Release 附件。当前公开版本见 [v1.3.0 发布说明](Release说明-v1.3.0.md)。
+这是 Project Hub v1.0.0 的历史本地交付记录，源码基线由当时的本地 Git tag `v1.0.0` 标记；该版本没有 GitHub Release 附件。当前公开版本见 [文档入口](README.md)。
 
 ## 下载
 

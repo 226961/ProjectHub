@@ -87,8 +87,28 @@ fn old_typescript_v4_v5_data_and_cached_requests_survive_rust_migration() {
             }
             assert_eq!(actual, expected_result, "legacy retry result for {channel}");
         }
+        let assert_preserved = |conn: &Connection, restored: bool| {
+            for (table, rows) in expected["tables"].as_object().unwrap() {
+                let sql = format!("SELECT rowid AS __rowid,* FROM \"{}\" ORDER BY rowid", table.replace('"', "\"\""));
+                let mut actual = common::all(conn, &sql, []).unwrap();
+                if restored {
+                    if table == "app_settings" {
+                        actual.retain(|row| row["key"] != "restore_revision_watermark");
+                    }
+                    if matches!(table.as_str(), "projects" | "project_phases" | "tasks" | "requirements" | "decisions") {
+                        for (row, old) in actual.iter_mut().zip(rows.as_array().unwrap()) {
+                            assert!(row["revision"].as_i64().unwrap() > old["revision"].as_i64().unwrap());
+                            row["revision"] = old["revision"].clone();
+                        }
+                    }
+                }
+                assert_eq!(serde_json::to_value(actual).unwrap(), *rows,
+                    "v{version} preserved table {table}, including rowid/history/body/receipt bytes");
+            }
+        };
+        assert_preserved(service.database.connection().unwrap(), false);
         if version == 5 {
-            // Upgrade a v5 copy, then preserve all legacy data through backup/restore.
+            // Upgrade a v5 copy, then preserve legacy content through backup and restore.
             let history = service
                 .dispatch("history:executions", serde_json::json!({}))
                 .unwrap();
@@ -152,18 +172,7 @@ fn old_typescript_v4_v5_data_and_cached_requests_survive_rust_migration() {
                     .unwrap(),
                 SCHEMA_VERSION
             );
-        }
-        for (table, rows) in expected["tables"].as_object().unwrap() {
-            let sql = format!(
-                "SELECT rowid AS __rowid,* FROM \"{}\" ORDER BY rowid",
-                table.replace('"', "\"\"")
-            );
-            let actual = common::all(service.database.connection().unwrap(), &sql, []).unwrap();
-            assert_eq!(
-                serde_json::to_value(actual).unwrap(),
-                *rows,
-                "v{version} preserved table {table}, including rowid/history/body/receipt bytes"
-            );
+            assert_preserved(service.database.connection().unwrap(), true);
         }
         assert_eq!(
             fs::read(&source).unwrap(),

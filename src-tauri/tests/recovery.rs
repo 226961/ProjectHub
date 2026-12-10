@@ -1,4 +1,6 @@
-use project_hub_core::database::{recover_interrupted, validate_file, Database, APPLICATION_ID};
+use project_hub_core::database::{
+    recover_interrupted, validate_file, Database, APPLICATION_ID, SCHEMA_VERSION,
+};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::json;
 use std::{
@@ -331,6 +333,55 @@ fn marker_path_injection_is_rejected_before_any_file_is_changed() {
             assert_eq!(fixture_tree(dir.path()), before, "{marker}");
         }
     }
+}
+
+#[test]
+fn startup_rolls_back_hot_journal_before_upgrading_legacy_database() {
+    const FIXTURE: &str = "PROJECTHUB_HOT_JOURNAL_TEST_DB";
+    if let Some(path) = std::env::var_os(FIXTURE) {
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
+        // Force dirty pages to spill so SQLite must replay a hot journal after this exit.
+        conn.execute_batch(
+            "PRAGMA journal_mode=DELETE;
+             PRAGMA synchronous=FULL;
+             PRAGMA cache_size=8;
+             BEGIN IMMEDIATE;
+             UPDATE app_settings SET value='未提交' WHERE key='initialization.startupNote';
+             PRAGMA user_version=5;
+             INSERT INTO app_settings VALUES ('padding', hex(zeroblob(524288)), 'now');",
+        ).unwrap();
+        std::process::exit(17);
+    }
+
+    let dir = fixture();
+    let file = dir.path().join("project-hub.sqlite");
+    create_database(&file, 4, "升级前已提交的值");
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "startup_rolls_back_hot_journal_before_upgrading_legacy_database"])
+        .env(FIXTURE, &file)
+        .output()
+        .unwrap();
+    assert_eq!(child.status.code(), Some(17), "{child:?}");
+    let journal = dir.path().join("project-hub.sqlite-journal");
+    assert!(journal.is_file());
+    let read_only = Connection::open_with_flags(&file, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let error = read_only
+        .pragma_query_value(None, "quick_check", |row| row.get::<_, String>(0))
+        .unwrap_err();
+    assert_eq!(
+        error.sqlite_error().unwrap().extended_code,
+        rusqlite::ffi::SQLITE_READONLY_ROLLBACK
+    );
+    drop(read_only);
+
+    let db = Database::open(&file).unwrap();
+    assert_eq!(note(db.connection().unwrap()), "升级前已提交的值");
+    assert_eq!(validate_file(&file).unwrap(), SCHEMA_VERSION);
+    assert!(!journal.exists());
+    let snapshot = fs::read_dir(dir.path().join("pre-upgrade")).unwrap().next().unwrap().unwrap().path();
+    assert_eq!(validate_file(&snapshot).unwrap(), 4);
+    let snapshot = Connection::open_with_flags(snapshot, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    assert_eq!(note(&snapshot), "升级前已提交的值");
 }
 
 #[test]

@@ -452,9 +452,11 @@ pub(crate) fn draft(conn: &Connection, project_id: &str) -> AppResult<Value> {
         .as_str()
         .map(|id| c::task(conn, project_id, id))
         .transpose()?;
+    // Cite saved content revisions. A restore can advance the write token alone.
     let memory = c::one(
         conn,
-        "SELECT * FROM project_memories WHERE project_id=?1",
+        "SELECT m.*, (SELECT max(revision) FROM project_memory_revisions r WHERE r.project_id=m.project_id) AS content_revision
+         FROM project_memories m WHERE m.project_id=?1",
         [project_id],
     )?
     .unwrap_or(Value::Null);
@@ -529,7 +531,7 @@ pub(crate) fn draft(conn: &Connection, project_id: &str) -> AppResult<Value> {
         source(
             &mut refs,
             "memory-revision",
-            &format!("{}:{}", project_id, memory["revision"]),
+            &format!("{}:{}", project_id, memory["content_revision"]),
         );
     }
     for (field, label, missing) in [
@@ -609,7 +611,8 @@ pub(crate) fn draft(conn: &Connection, project_id: &str) -> AppResult<Value> {
     );
     let decisions = c::all(
         conn,
-        "SELECT * FROM decisions WHERE project_id=?1 ORDER BY updated_at DESC,rowid DESC LIMIT 80",
+        "SELECT d.*, (SELECT max(revision) FROM decision_revisions r WHERE r.decision_id=d.id) AS content_revision
+         FROM decisions d WHERE d.project_id=?1 ORDER BY d.updated_at DESC,d.rowid DESC LIMIT 80",
         [project_id],
     )?;
     let decision_count = decisions.len();
@@ -620,7 +623,7 @@ pub(crate) fn draft(conn: &Connection, project_id: &str) -> AppResult<Value> {
         source(
             &mut refs,
             "decision-revision",
-            &format!("{}:{}", id, decision["revision"]),
+            &format!("{}:{}", id, decision["content_revision"]),
         );
         if let Some(task) = decision["task_id"].as_str() {
             source(&mut refs, "task", task);
@@ -629,7 +632,7 @@ pub(crate) fn draft(conn: &Connection, project_id: &str) -> AppResult<Value> {
             "- {}；来源：decision:{}；修订号：{}\n  结论：{}\n  理由：{}\n  备选：{}\n  影响：{}\n",
             string(&decision, "title"),
             id,
-            decision["revision"],
+            decision["content_revision"],
             string(&decision, "conclusion"),
             string(&decision, "rationale"),
             text(&decision, "alternatives", "未记录"),

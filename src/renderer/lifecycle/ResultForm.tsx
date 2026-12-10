@@ -7,6 +7,8 @@ import {taskStatusLabels} from '../../shared/projects'
 import {FormPanel,TextField,unwrap,type ConflictComparison} from '../projects/FormPanel'
 import s from '../projects/workspace.module.css'
 import {useFormDraft} from '../ui/FormDraft'
+// Keep this in sync with the evidence check input limit enforced by the backend.
+const MAX_RETRIEVED_SELECTION=12
 export type RecordPurpose='execution'|'verification'|'acceptance'|'combined'
 type ResultFormProps={flow:FlowDetail;onClose:()=>void;onSaved:()=>Promise<void>;initialPurpose?:RecordPurpose;onStateChange?:(dirty:boolean,busy:boolean)=>void;onChangeStatus?:()=>void}
 export function ResultForm({flow:initialFlow,onClose,onSaved,onStateChange,initialPurpose='execution',onChangeStatus}:ResultFormProps){
@@ -21,7 +23,15 @@ export function ResultForm({flow:initialFlow,onClose,onSaved,onStateChange,initi
  const [retrievalContext,setRetrievalContext]=useState<RetrievedContextItem[]>([])
  function addRetrievedContext(item:RetrievedContextItem){
   setRetrievalContext(previous=>previous.some(entry=>entry.source_type===item.source_type&&entry.source_id===item.source_id)?previous:[...previous,item])
-  setRetrievedSelection(previous=>previous.some(entry=>entry.source_type===item.source_type&&entry.source_id===item.source_id)?previous:[...previous,{source_type:item.source_type,source_id:item.source_id,content_hash:item.content_hash}].slice(0,12))
+  selectRetrievedContext(item,true)
+ }
+ function selectRetrievedContext(item:RetrievedContextItem,selected:boolean){
+  const isItem=(entry:RetrievedContextSelection)=>entry.source_type===item.source_type&&entry.source_id===item.source_id
+  setRetrievedSelection(previous=>{
+   if(!selected)return previous.filter(entry=>!isItem(entry))
+   if(previous.length>=MAX_RETRIEVED_SELECTION||previous.some(isItem))return previous
+   return [...previous,{source_type:item.source_type,source_id:item.source_id,content_hash:item.content_hash}]
+  })
  }
  /** 从项目绑定的 Git 仓库只读获取当前分支/提交与工作区标记，填入“代码或文档状态”减少手抄。 */
  async function fillGitState(){
@@ -111,7 +121,19 @@ export function ResultForm({flow:initialFlow,onClose,onSaved,onStateChange,initi
    {newExecution?<><TextField label="执行者或工具（必填）" value={actor} onChange={setActor} required maxLength={200}/><label>执行结果（必选）<select aria-label="执行结果（必选）" required value={outcome} onChange={e=>setOutcome(e.target.value)}><option value="">请选择实际结果</option><option value="SUCCESS">成功</option><option value="FAILED">失败</option><option value="INTERRUPTED">中断</option></select></label><TextField label="结果摘要（必填）" value={summary} onChange={setSummary} required multiline maxLength={20000}/><TextField label="代码或文档状态（必填）" value={state} onChange={setState} required maxLength={5000}/><div className={s.actions}><button type="button" className={s.secondary} disabled={gitStateBusy} onClick={()=>void fillGitState()}>{gitStateBusy?'正在读取仓库状态…':'读取当前 Git 提交'}</button>{gitStateHint&&<span className={s.muted}>{gitStateHint}</span>}</div><label>使用的交接快照<select aria-label="使用的交接快照" value={snapshotId} onChange={e=>setSnapshotId(e.target.value)}><option value="">未记录交接内容</option>{staleSnapshot&&<option value={snapshotId} disabled>原快照已不可用</option>}{flow.snapshots.map(s=><option key={s.id} value={s.id}>{s.id.slice(0,8)} · {s.created_at}</option>)}</select></label></>:<p className={s.muted}>所针对状态：{execution?.state}。只允许当前轮次、当前成功执行推进状态。</p>}
    {purpose==='combined'&&<label className={s.check}><input type="checkbox" checked={hasVerification} onChange={e=>setHasVerification(e.target.checked)}/>本次登记实际验证</label>}
    {hasVerification&&<><label>验证方式<select aria-label="验证方式" value={method} onChange={e=>setMethod(e.target.value)}><option value="MANUAL">人工检查</option><option value="TEST">测试</option><option value="BUILD">构建</option></select></label><TextField label="验证范围（必填）" value={scope} onChange={setScope} required multiline maxLength={5000}/><TextField label="实际命令（可选）" value={command} onChange={setCommand} maxLength={5000}/><label>验证结论（必选）<select aria-label="验证结论（必选）" value={verificationResult} onChange={e=>setVerificationResult(e.target.value)} required><option value="">请选择实际结论</option><option value="PASS">通过</option><option value="FAIL">失败</option></select></label><label className={s.check}><input type="checkbox" checked={covers} onChange={e=>setCovers(e.target.checked)}/>此验证覆盖本次任务的全部验收范围</label><TextField label="实际观察与验证说明（必填）" value={notes} onChange={setNotes} required multiline maxLength={10000}/><TextField label="证据引用（可选，不复制外部文件）" value={references} onChange={setReferences} multiline maxLength={10000}/>{openFailures.map(v=><label className={s.check} key={v.id}><input type="checkbox" checked={resolves.includes(v.id)} onChange={e=>setResolves(e.target.checked?[...resolves,v.id]:resolves.filter(id=>id!==v.id))}/>本次复核解决失败：{v.scope}</label>)}</>}
-   {hasVerification&&<><ContextRetrieval projectId={key.project_id} taskId={key.task_id} onInsert={addRetrievedContext}/>{retrievalContext.length>0&&<fieldset><legend>选择随 AI 核对发送的历史片段</legend>{retrievalContext.map(item=><label className={s.check} key={`${item.source_type}:${item.source_id}`}><input type="checkbox" checked={retrievedSelection.some(selected=>selected.source_type===item.source_type&&selected.source_id===item.source_id)} onChange={event=>setRetrievedSelection(previous=>event.target.checked?[...previous,{source_type:item.source_type,source_id:item.source_id,content_hash:item.content_hash}].slice(0,6):previous.filter(selected=>selected.source_id!==item.source_id||selected.source_type!==item.source_type))}/>{item.title}<span className={s.pre}>{item.content}</span></label>)}</fieldset>}<EvidenceCheckPanel input={evidenceInput} retrievedContext={retrievedSelection}/></>}
+   {hasVerification&&<>
+    <ContextRetrieval projectId={key.project_id} taskId={key.task_id} onInsert={addRetrievedContext}/>
+    {retrievalContext.length>0&&<fieldset><legend>选择随 AI 核对发送的历史片段（{retrievedSelection.length}/{MAX_RETRIEVED_SELECTION}）</legend>
+     {retrievalContext.map(item=>{
+      const selected=retrievedSelection.some(entry=>entry.source_type===item.source_type&&entry.source_id===item.source_id)
+      return <label className={s.check} key={`${item.source_type}:${item.source_id}`}>
+       <input type="checkbox" checked={selected} disabled={!selected&&retrievedSelection.length>=MAX_RETRIEVED_SELECTION} onChange={event=>selectRetrievedContext(item,event.target.checked)}/>
+       {item.title}<span className={s.pre}>{item.content}</span>
+      </label>
+     })}
+    </fieldset>}
+    <EvidenceCheckPanel input={evidenceInput} retrievedContext={retrievedSelection}/>
+   </>}
    {purpose==='combined'&&<label className={s.check}><input type="checkbox" checked={hasAcceptance} onChange={e=>setHasAcceptance(e.target.checked)}/>本人现在作出人工验收决定</label>}
    {hasAcceptance&&<><p className={s.warning}>验收会关联本执行的有效验证。通过后清除已完成任务的关注关系；不通过则回到新一轮进行中，旧记录保留。</p><label>人工验收决定（必选）<select aria-label="人工验收决定（必选）" required value={decision} onChange={e=>setDecision(e.target.value)}><option value="">请选择本人的决定</option><option value="PASS">通过</option><option value="FAIL">不通过</option></select></label><TextField label="验收依据或不通过原因（必填）" value={acceptanceNotes} onChange={setAcceptanceNotes} required multiline maxLength={10000}/></>}
   </FormPanel>

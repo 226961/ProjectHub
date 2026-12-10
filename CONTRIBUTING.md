@@ -11,8 +11,9 @@
 ## 开发环境
 
 - Windows x64，安装 WebView2。
-- Node.js 24、npm 11、Rust 工具链。
-- 安装依赖：`npm ci`
+- Node.js 24、npm 11、Rust 工具链、Python 3.11+ 和 uv。
+- 在仓库根目录安装依赖：`npm ci` 和 `uv sync --directory python --locked`。
+- Rust 回归测试会启动 `python/.venv` 中的 worker，因此运行 `npm run test:rust` 前必须完成 Python 环境同步。
 
 ## 分支与提交
 

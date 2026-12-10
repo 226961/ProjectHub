@@ -12,6 +12,8 @@ function valueOf<T>(result: Result<T>): T {
 export function SystemPage() {
   const [status, setStatus] = useState<SystemStatus>()
   const [aiStats, setAiStats] = useState<AiObservabilityStats>()
+  const [aiStatsError, setAiStatsError] = useState('')
+  const aiStatsRequest = useRef(0)
   const [note, setNote] = useState('')
   const [savedNote, setSavedNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -31,15 +33,13 @@ export function SystemPage() {
     setSaveError('')
     setLoaded(false)
     try {
-      const [health, savedNote, aiStatsResult] = await Promise.all([
+      const [health, savedNote] = await Promise.all([
         window.projectHub.system.getStatus(),
         window.projectHub.settings.getStartupNote(),
-        window.projectHub.system.getAiStats(),
       ])
       if (version !== requestVersion.current) return
       const latestNote = valueOf(savedNote)
       setStatus(valueOf(health))
-      if (aiStatsResult.ok) setAiStats(aiStatsResult.value)
       setNote(latestNote)
       setSavedNote(latestNote)
       setLoaded(true)
@@ -50,9 +50,22 @@ export function SystemPage() {
       setMessage('尚未连接本地数据库。')
     } finally { if (version === requestVersion.current) setBusy(false) }
   }
+  async function loadAiStats() {
+    const request = ++aiStatsRequest.current
+    setAiStatsError('')
+    try {
+      const stats = valueOf(await window.projectHub.system.getAiStats())
+      if (request === aiStatsRequest.current) setAiStats(stats)
+    } catch (error) {
+      if (request === aiStatsRequest.current) {
+        setAiStatsError(error instanceof Error ? error.message : '读取失败，请重试。')
+      }
+    }
+  }
   useEffect(() => {
     void load()
-    return () => { requestVersion.current += 1 }
+    void loadAiStats()
+    return () => { requestVersion.current += 1; aiStatsRequest.current += 1 }
   }, [])
 
   async function save() {
@@ -96,7 +109,10 @@ export function SystemPage() {
           <div><dt>平均耗时</dt><dd>{aiStats.avg_latency_ms} ms</dd></div>
           <div><dt>累计输入 / 输出 Token</dt><dd>{aiStats.total_input_tokens} / {aiStats.total_output_tokens}</dd></div>
         </dl> : <p className={styles.muted}>尚无 AI 核对或混合检索调用记录。</p>
-      ) : <p className={styles.muted}>正在读取调用统计…</p>}
+      ) : aiStatsError ? <>
+        <p role="alert" className={styles.error}>调用统计读取失败：{aiStatsError}</p>
+        <button onClick={() => void loadAiStats()}>重试读取调用统计</button>
+      </> : <p role="status" className={styles.muted}>正在读取调用统计…</p>}
     </section>
     <section className={styles.card} aria-labelledby="storage-title">
       <h2 id="storage-title">持久化检查</h2>

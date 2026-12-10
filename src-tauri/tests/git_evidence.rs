@@ -395,7 +395,10 @@ fn migrated_non_git_project_keeps_old_evidence_missing_and_fingerprints_restorab
         .unwrap();
     c.service.database.close().unwrap();
     c.service = Service::new(Database::open(&c.file).unwrap());
-    assert_eq!(c.detail(), snapshot);
+    let mut restored = c.detail();
+    assert!(restored["task"]["revision"].as_i64().unwrap() > snapshot["task"]["revision"].as_i64().unwrap());
+    restored["task"]["revision"] = snapshot["task"]["revision"].clone();
+    assert_eq!(restored, snapshot);
     let relocated = c.tmp.path().join("另一个目录");
     fs::create_dir(&relocated).unwrap();
     fs::write(relocated.join("附件 文件.txt"), "同名但未选中的文件").unwrap();

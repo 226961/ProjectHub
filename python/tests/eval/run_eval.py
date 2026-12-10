@@ -1,8 +1,8 @@
 """ProjectHub 第三期离线评测脚本（复用二期检索与结构化核对链路）。
 
 用法示例:
-  cd python && uv run python ../tests/eval/run_eval.py --mode mock
-  cd python && uv run python ../tests/eval/run_eval.py --mode live --output ../artifacts/eval-report.json
+  uv run --directory python python tests/eval/run_eval.py --mode mock
+  uv run --directory python python tests/eval/run_eval.py --mode live --output
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import sqlite3
 import sys
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -485,9 +486,10 @@ def main() -> int:
     )
     parser.add_argument(
         "--output",
+        nargs="?",
         type=Path,
-        default=None,
-        help="可选：保存 JSON 报告的路径",
+        const=ROOT_DIR / "artifacts" / f"eval-{datetime.now(timezone.utc):%Y%m%dT%H%M%S%fZ}.json",
+        help="保存 JSON 报告。省略路径时在仓库根目录的 artifacts/ 生成带时间戳的文件",
     )
     parser.add_argument(
         "--history-comparison",

@@ -185,10 +185,10 @@ pub fn cached_mutation(conn: &Connection, operation: &str, input: &Value) -> App
 }
 
 /// 按连接、受限操作、请求号及归属只读查询写入回执，成功返回原保存结果，不执行写操作。
-/// operation 只允许下列已接入回执恢复的保存操作；快照额外核对 task_id，其余按 project_id 归属。
+/// Allow receipt recovery only for supported operations. Snapshots and task transitions also check task ownership.
 /// 不存在或归属不匹配返回 NOT_FOUND，非法操作返回 INVALID_INPUT，损坏回执返回 STORAGE_ERROR。
 pub fn mutation_receipt(conn: &Connection, operation: &str, request_id: &str, project_id: &str, task_id: Option<&str>) -> AppResult<Value> {
-    if !matches!(operation, "task.save" | "requirement.save" | "memory.issue-save" | "memory.session-save" | "snapshot.save" | "context.save" | "project.status") {
+    if !matches!(operation, "task.save" | "task.transition" | "requirement.save" | "memory.issue-save" | "memory.session-save" | "snapshot.save" | "context.save" | "project.status") {
         return Err(AppError::invalid("不允许查询此类回执"));
     }
     id(request_id)?;
@@ -208,7 +208,7 @@ pub fn mutation_receipt(conn: &Connection, operation: &str, request_id: &str, pr
     if previous["project_id"].as_str() != Some(project_id) {
         return Err(AppError::new("NOT_FOUND", "该回执不属于当前项目。"));
     }
-    if operation == "snapshot.save" && previous["task_id"].as_str() != task_id {
+    if matches!(operation, "snapshot.save" | "task.transition") && previous["task_id"].as_str() != task_id {
         return Err(AppError::new("NOT_FOUND", "该回执不属于当前任务。"));
     }
     serde_json::from_str(&result).map_err(|_| AppError::storage("请求回执结果损坏"))

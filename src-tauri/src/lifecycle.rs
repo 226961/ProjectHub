@@ -766,9 +766,19 @@ pub fn dispatch(conn: &mut Connection, channel: &str, input: Value) -> AppResult
         "flow:git-compare" => git_diff(conn,input),
         "flow:commit-link" => link_commit(conn,input),
         "flow:verification-relation" => annotate_verification(conn,input),
-        "flow:detail" => detail(conn, &c::object(input)?),
+        "flow:detail" | "flow:draft" => {
+            let key = c::object(input)?;
+            // Read the task, evidence and draft sources from the same committed state.
+            let tx = conn.transaction()?;
+            let value = if channel == "flow:detail" {
+                detail(&tx, &key)?
+            } else {
+                json!(draft(&tx, &key)?)
+            };
+            tx.commit()?;
+            Ok(value)
+        }
         "flow:record-receipt" => record_receipt(conn, input),
-        "flow:draft" => Ok(json!(draft(conn, &c::object(input)?)?)),
         "flow:snapshot-save" => save_snapshot(conn, input),
         "flow:record" => record(conn, input),
         _ => Err(AppError::invalid("不是受支持的生命周期命令")),

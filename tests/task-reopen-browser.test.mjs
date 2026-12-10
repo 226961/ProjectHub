@@ -10,18 +10,22 @@ import {createRoot} from 'react-dom/client'
 import {ProjectEditor} from '/projects/Editors.tsx'
 const root=createRoot(document.getElementById('root'))
 let generation=0
-window.mountTask=({kind='task',status='ACCEPTED',conflict=false}={})=>{
+window.mountTask=({kind='task',status='ACCEPTED',conflict=false,interrupted=false}={})=>{
  const project={id:'project',focus_task_id:null,current_phase_id:null}
  const task={id:'task',project_id:project.id,revision:1,work_epoch:3,status,resume_status:status==='BLOCKED'?'ACCEPTED':null,current_execution_id:'old-execution',title:'原任务',description:'原说明',scope:'原范围',non_goals:'',acceptance:'条件',priority:1,phase_id:null,block_reason:status==='BLOCKED'?'暂停等待':''}
  const detail={project,tasks:[task],phases:[],requirements:[],history:[]}
  const latest={...detail,tasks:[{...task,revision:7,work_epoch:4,current_execution_id:'new-execution',scope:'并发更改范围'}]}
- window.calls=[];window.reads=[];window.saved=0
+ window.calls=[];window.reads=[];window.receipts=[];window.saved=0
  async function save(payload){
   window.calls.push(structuredClone(payload))
   if(conflict&&window.calls.length===1)return {ok:false,error:{code:'CONFLICT',message:'数据已更新'}}
+  if(interrupted)throw new Error('响应中断')
   return {ok:true,value:{id:task.id}}
  }
- window.projectHub={projects:{saveTask:save,transitionTask:save,detail:async key=>{window.reads.push(key);return {ok:true,value:latest}}}}
+ window.projectHub={
+  projects:{saveTask:save,transitionTask:save,detail:async key=>{window.reads.push(key);return {ok:true,value:latest}}},
+  receipts:{read:async key=>{window.receipts.push(key);return {ok:true,value:{id:task.id}}}},
+ }
  root.render(React.createElement(ProjectEditor,{key:++generation,detail,editor:{kind,item:task},onCancel(){},onSaved:async()=>++window.saved}))
 }
 `
@@ -32,7 +36,7 @@ test('任务影响确认和重开表单',{timeout:45000},async t=>{
  const {chromium}=await import(pathToFileURL(path).href)
  const testPage='/__task-reopen-test'
  const entry='/__task-reopen-harness.js'
- const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0},plugins:[{
+ const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:12000},plugins:[{
   name:'task-reopen-harness',resolveId:id=>id===entry?'\0'+entry:null,load:id=>id==='\0'+entry?harness:null,
   configureServer(server){server.middlewares.use(async(req,res,next)=>{
    if(req.url!==testPage)return next()
@@ -136,6 +140,16 @@ test('任务影响确认和重开表单',{timeout:45000},async t=>{
    assert.equal(await round().count(),0);assert.equal(await reopenAck().count(),0)
    await field('新任务状态').selectOption('IN_PROGRESS')
    assert.equal(await round().count(),0);assert.equal(await reopenAck().count(),1)
+  })
+  await t.test('状态提交响应中断后读取原请求回执',async()=>{
+   await mount({kind:'task-status',status:'PLANNED',interrupted:true})
+   await field('新任务状态').selectOption('IN_PROGRESS')
+   await button('确认任务状态').click();await waitSaved()
+   const submissions=await calls()
+   assert.equal(submissions.length,1)
+   assert.deepEqual(await page.evaluate(()=>window.receipts),[{
+    operation:'task.transition',request_id:submissions[0].request_id,project_id:'project',task_id:'task',
+   }])
   })
   assert.deepEqual(errors,[])
  }finally{await browser?.close();await server.close()}

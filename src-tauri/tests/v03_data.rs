@@ -10,6 +10,7 @@ fn new_memory_sessions_and_immutable_context_survive_backup_restore_and_restart(
     let mut s=Service::new(Database::open(&file).unwrap());
     let p=call(&mut s,"projects:save",json!({"request_id":c::new_id(),"data":{"name":"真实资料恢复","goal":"继续项目"}}))["id"].clone();
     call(&mut s,"memory:save",json!({"project_id":p,"request_id":c::new_id(),"data":{"next_step":"先核对问题再继续"}}));
+    call(&mut s,"decisions:save",json!({"project_id":p,"request_id":c::new_id(),"data":{"title":"保留决策","conclusion":"使用 SQLite","rationale":"支持本地运行"}}));
     call(&mut s,"memory:issue-save",json!({"project_id":p,"request_id":c::new_id(),"data":{"title":"尚未解决","details":"中文多行\n第二行"}}));
     let reference="会话引用🙂\n手动粘贴原文";
     call(&mut s,"memory:session-save",json!({"project_id":p,"request_id":c::new_id(),"data":{"title":"恢复讨论","reference":reference}}));
@@ -28,9 +29,30 @@ fn new_memory_sessions_and_immutable_context_survive_backup_restore_and_restart(
     let preview=s.data.prepare_restore(&mut s.database,Path::new(backup["directory"].as_str().unwrap())).unwrap();
     s.data.restore(&mut s.database,preview["token"].as_str().unwrap()).unwrap();
     s.database.close().unwrap();s=Service::new(Database::open(&file).unwrap());
-    assert_eq!(call(&mut s,"memory:detail",json!({"project_id":p})),memory);
-    assert_eq!(call(&mut s,"memory:sessions",json!({"project_id":p})),sessions);
+    let mut restored_memory=call(&mut s,"memory:detail",json!({"project_id":p}));
+    assert!(restored_memory["memory"]["revision"].as_i64().unwrap() > memory["memory"]["revision"].as_i64().unwrap());
+    restored_memory["memory"]["revision"] = memory["memory"]["revision"].clone();
+    for (actual, original) in restored_memory["issues"].as_array_mut().unwrap().iter_mut().zip(memory["issues"].as_array().unwrap()) {
+        assert!(actual["revision"].as_i64().unwrap() > original["revision"].as_i64().unwrap());
+        actual["revision"] = original["revision"].clone();
+    }
+    assert_eq!(restored_memory,memory);
+    let mut restored_sessions=call(&mut s,"memory:sessions",json!({"project_id":p}));
+    for (actual, original) in restored_sessions.as_array_mut().unwrap().iter_mut().zip(sessions.as_array().unwrap()) {
+        assert!(actual["revision"].as_i64().unwrap() > original["revision"].as_i64().unwrap());
+        actual["revision"] = original["revision"].clone();
+    }
+    assert_eq!(restored_sessions,sessions);
     assert_eq!(call(&mut s,"context:detail",key),snapshot);
+    let draft=call(&mut s,"context:draft",json!({"project_id":p}));
+    let sources=draft["source_refs"].as_array().unwrap();
+    for prefix in ["memory-revision:", "decision-revision:"] {
+        let original=snapshot["source_refs"].as_array().unwrap().iter()
+            .find(|value| value.as_str().unwrap().starts_with(prefix)).unwrap();
+        assert!(sources.contains(original));
+    }
+    let saved=call(&mut s,"context:save",json!({"project_id":p,"request_id":c::new_id(),"expected_revision":draft["source_revision"],"draft":draft}));
+    assert_ne!(saved["id"],snapshot["id"]);
 }
 
 #[test]

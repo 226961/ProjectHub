@@ -57,7 +57,7 @@ function Workspace(){
    if(sequence!==latestRead.current)return
    setProjects(list)
    // 切换项目的详情读取失败时保留原项目；列表与详情不能静默指向两个项目。
-   setDetail(next??(projectId&&detail?.project.id!==projectId?null:detail))
+   setDetail(current=>next??(projectId&&current?.project.id!==projectId?null:current))
    // 保存后同步已打开检验舱的历史，否则只能关闭重开才能看到刚登记的记录。
    if(next)setInspector(current=>current?.projectId===next.project.id?{...current,revision:next.tasks.find(task=>task.id===current.taskId)?.revision??current.revision,history:next.history}:current)
    setReadAt(new Date())
@@ -109,7 +109,14 @@ function Workspace(){
   const task=detail.tasks.find(item=>item.id===taskId)
   if(!task){showNotice('当前项目中未找到这项任务，请刷新后重试。');return}
   const phaseName=detail.phases.find(phase=>phase.id===task.phase_id)?.name??(task.phase_id?'阶段关联失效':'未分配阶段')
-  setEditor(null);setInspector({projectId:detail.project.id,taskId:task.id,title:task.title,phaseName,revision:task.revision,initialSection,initialPurpose,history:detail.history,onClose:closeInspector,restoreFocus:()=>focusRestore.current?.(),onEditTask:()=>{setInspector(null);setEditor({kind:'task',item:task})},onChangeStatus:()=>{setInspector(null);setEditor({kind:'task-status',item:task})},onChanged:async()=>{await load(detail.project.id,true,true)}})
+  setEditor(null);setInspector({projectId:detail.project.id,taskId:task.id,title:task.title,phaseName,revision:task.revision,initialSection,initialPurpose,history:detail.history,onClose:closeInspector,restoreFocus:()=>focusRestore.current?.(),onChanged:async()=>{await load(detail.project.id,true,true)}})
+ }
+ // An open inspector can outlive the task revision it was opened with.
+ const inspectedTask=inspector?.projectId===detail?.project.id?detail?.tasks.find(task=>task.id===inspector?.taskId):undefined
+ function editInspectedTask(kind:'task'|'task-status'){
+  if(!inspectedTask)return
+  setInspector(null)
+  setEditor({kind,item:inspectedTask})
  }
  useEffect(()=>{
   if(!queuedInspector||loading||error||detailRequest.current!==latestRead.current||!detail||queuedInspector.projectId!==detail.project.id)return
@@ -126,11 +133,15 @@ function Workspace(){
  const breadcrumb=view==='history'
   ?historyTarget?('title' in historyTarget?`${historyTarget.title} / 任务历史`:`${historyTarget.task_title} / 执行历史`):viewTitles.history
   :creating?'注册项目':editor?(editor.kind==='flow'?'任务详情':'编辑'):view==='eval'?'模型评测面板':viewTitles[view]
+ const projectReadError=error&&<div role="alert" className={s.error}>
+  <h2>项目数据读取失败</h2><p>{error}</p>
+  <button disabled={loading} onClick={()=>void load(requested.current,!!editor)}>重试读取</button>
+ </div>
  return <Shell active={view} projectName={view==='history'?historyTarget?.project_name??null:detail?.project.name??null} projects={projects} busy={editing||loading} activeProjectId={activeProjectId} onCurrentProject={id=>openProject(id)} breadcrumb={breadcrumb} onNavigate={navigate} onProject={openProject}>
-  {view==='data'?<DataPage onRestored={()=>{setDetail(null);setEditor(null);setInspector(null);setCreating(false);positions.current.clear();void load()}}/>:view==='system'?<SystemPage/>:view==='eval'?<EvalPage/>:<main className={s.workspace}>
-   {error&&<div role="alert" className={s.error}><h2>项目数据读取失败</h2><p>{error}</p><button disabled={loading} onClick={()=>void load(requested.current,!!editor)}>重试读取</button></div>}
+  {view==='data'?<DataPage projectReadError={projectReadError} onRestored={()=>{setProjects([]);setDetail(null);setEditor(null);setInspector(null);setCreating(false);positions.current.clear();void load()}}/>:view==='system'?<SystemPage/>:view==='eval'?<EvalPage/>:<main className={s.workspace}>
+   {projectReadError}
    {notice.text&&!editing&&<p role="status" className={s.toast}>{notice.text}</p>}
-   {view==='history'?<InspectorWorkspace anchor={historyTarget?historyAnchor:null} inspector={historyTarget&&<HistoryInspector item={historyTarget} onClose={closeHistory} restoreFocus={()=>historyFocus?.focus({preventScroll:true})}/>}><HistoryPage projects={projects} onOpen={openHistory}/></InspectorWorkspace>:loading?<div className={s.loading} role="status">正在读取本地项目数据…</div>:creating?<ProjectForm onCancel={()=>setCreating(false)} onSaved={saved}/>:editor&&detail?<ProjectEditor editor={editor} detail={detail} onCancel={()=>setEditor(null)} onUpdated={()=>load(detail.project.id,true)} onSaved={()=>saved(detail.project.id)}/>:error?null:detail&&view!=='overview'?<InspectorWorkspace inspector={inspector&&<TaskInspector {...inspector}/>}><ProjectView key={detail.project.id} detail={detail} readAt={readAt} showProjectNav={false} section={projectSection(view)} onSection={navigate} onUpdated={()=>load(detail.project.id,true)} onRefresh={()=>{rememberScroll();void load(detail.project.id)}} onEdit={next=>{rememberScroll();clearNotice();if(next.kind==='flow')openInspector(next.item.id,next.section??'requirements',next.purpose);else setEditor(next)}}/></InspectorWorkspace>:<Overview projects={projects} readAt={readAt} onOpen={openProject} onOpenQueueTask={(projectId,taskId,attention)=>{setQueuedInspector({projectId,taskId,attention});openProject(projectId,attention)}} onRefresh={()=>{rememberScroll();void load()}} onCreate={()=>{rememberScroll();clearNotice();setCreating(true)}}/>}
+   {view==='history'?<InspectorWorkspace anchor={historyTarget?historyAnchor:null} inspector={historyTarget&&<HistoryInspector item={historyTarget} onClose={closeHistory} restoreFocus={()=>historyFocus?.focus({preventScroll:true})}/>}><HistoryPage projects={projects} onOpen={openHistory}/></InspectorWorkspace>:loading?<div className={s.loading} role="status">正在读取本地项目数据…</div>:creating?<ProjectForm onCancel={()=>setCreating(false)} onSaved={saved}/>:editor&&detail?<ProjectEditor editor={editor} detail={detail} onCancel={()=>setEditor(null)} onUpdated={()=>load(detail.project.id,true)} onSaved={()=>saved(detail.project.id)}/>:error?null:detail&&view!=='overview'?<InspectorWorkspace inspector={inspector&&<TaskInspector {...inspector} onEditTask={inspectedTask?()=>editInspectedTask('task'):undefined} onChangeStatus={inspectedTask?()=>editInspectedTask('task-status'):undefined}/>}><ProjectView key={detail.project.id} detail={detail} readAt={readAt} showProjectNav={false} section={projectSection(view)} onSection={navigate} onUpdated={()=>load(detail.project.id,true)} onRefresh={()=>{rememberScroll();void load(detail.project.id)}} onEdit={next=>{rememberScroll();clearNotice();if(next.kind==='flow')openInspector(next.item.id,next.section??'requirements',next.purpose);else setEditor(next)}}/></InspectorWorkspace>:<Overview projects={projects} readAt={readAt} onOpen={openProject} onOpenQueueTask={(projectId,taskId,attention)=>{setQueuedInspector({projectId,taskId,attention});openProject(projectId,attention)}} onRefresh={()=>{rememberScroll();void load()}} onCreate={()=>{rememberScroll();clearNotice();setCreating(true)}}/>}
   </main>}
  </Shell>
 }

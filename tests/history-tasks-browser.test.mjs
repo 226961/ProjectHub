@@ -8,7 +8,7 @@ import {createServer} from 'vite'
 test('history task tabs retain filters and return position, ignore races, and open full chains', {timeout:60000}, async()=>{
  assert.ok(process.env.PROJECTHUB_PLAYWRIGHT_MODULE,'Set PROJECTHUB_PLAYWRIGHT_MODULE to an existing playwright-core/index.mjs')
  const {chromium}=await import(pathToFileURL(process.env.PROJECTHUB_PLAYWRIGHT_MODULE).href)
- const server=await createServer({server:{host:'127.0.0.1',port:0,strictPort:false},logLevel:'error'})
+ const server=await createServer({server:{host:'127.0.0.1',port:12000,strictPort:false},logLevel:'error'})
  let browser
  try {
   await server.listen()

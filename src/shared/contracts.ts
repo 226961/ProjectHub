@@ -15,7 +15,7 @@ export type EvalReport = unknown
 export type Result<T> = { ok: true; value: T } | { ok: false; error: { code: 'INVALID_INPUT' | 'STORAGE_ERROR' | 'CONFLICT' | 'NOT_FOUND' | 'BUSINESS_RULE'; message: string } }
 /** 写操作回执查询入参：operation 决定可查范围，归属用于防止跨项目/跨任务读取。 */
 export interface MutationReceiptInput {
-  operation: 'task.save' | 'requirement.save' | 'memory.issue-save' | 'memory.session-save' | 'snapshot.save' | 'context.save' | 'project.status'
+  operation: 'task.save' | 'task.transition' | 'requirement.save' | 'memory.issue-save' | 'memory.session-save' | 'snapshot.save' | 'context.save' | 'project.status'
   request_id: string
   project_id: string
   task_id?: string

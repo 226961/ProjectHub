@@ -68,7 +68,7 @@ test('result form recovers writes safely and leaves ordinary forms unchanged',{t
  assert.ok(process.env.PROJECTHUB_PLAYWRIGHT_MODULE,'Set PROJECTHUB_PLAYWRIGHT_MODULE to playwright-core/index.mjs')
  const {chromium}=await import(pathToFileURL(process.env.PROJECTHUB_PLAYWRIGHT_MODULE).href)
  const server=await createServer({
-  server:{host:'127.0.0.1',port:0,strictPort:false},logLevel:'error',
+  server:{host:'127.0.0.1',port:12000,strictPort:false},logLevel:'error',
   plugins:[{
    name:'receipt-test-harness',
    resolveId(id){if(id==='/__receipt-harness.js')return '\0receipt-harness.js'},

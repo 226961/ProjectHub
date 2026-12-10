@@ -4,7 +4,7 @@
 
 ## 下载与校验
 
-- [GitHub Release 和附件](https://github.com/226961/ProjectHub/releases/tag/v1.3.1)：免安装 ZIP、安装包及各自的 SHA-256 校验文件。
+- [GitHub Release 和附件](https://github.com/226961/ProjectHub/releases/tag/v1.3.1)提供免安装 ZIP、ZIP 的 `.sha256` 校验文件和安装包。安装包使用下方列出的 SHA-256 校验。
 - `ProjectHub-1.3.1-windows-x64.zip`：免安装版，解压完整 `ProjectHub` 目录后运行 `启动 ProjectHub.cmd`。
 - `ProjectHub_1.3.1_x64-setup.exe`：每用户安装版，安装后从开始菜单打开 ProjectHub。
 - 需要 Microsoft WebView2 Runtime；首次安装缺少运行时时会尝试联网下载。程序未签名，Windows 可能提示未知发布者。
@@ -36,7 +36,7 @@ PowerShell 校验方式：
 
 免安装版继续使用根目录下 `data/tauri/live/`；安装版使用 `%LOCALAPPDATA%/ProjectHubData/live/`，程序与数据分开，普通覆盖安装和卸载不清理安装版数据目录。安装版不会自动查找、导入或合并免安装版记录。迁移前先生成带 `manifest.json` 和 `database.sqlite` 的完整备份，恢复会替换安装版当前数据，不合并；已有数据请先备份。
 
-安装包和免安装包都不包含 Python 模块或虚拟环境。AI 检索和核对需要项目工作区的 `python/.venv`；普通项目管理不依赖该环境。
+安装包和免安装包都不包含 Python 模块或虚拟环境，因此发布包中的 AI 检索和核对不可直接使用。源码构建时，桌面端会从运行根目录查找 `python/.venv` 和 `python/projecthub_ai/cli.py`，需要从源码仓库根目录启动并完成 `uv sync --directory python --locked`，再配置相应的模型密钥和模型目录。普通项目管理不依赖该环境。
 
 ## 已验证与未覆盖
 

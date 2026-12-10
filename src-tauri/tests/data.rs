@@ -141,6 +141,60 @@ mod data {
             assert_eq!(fs::read_dir(backup_dir(&info)).unwrap().count(), 2);
         }
         #[test]
+        fn backup_with_large_references_can_be_restored_without_losing_values() {
+            let root = fixture();
+            let (mut db, mut manager) = setup(root.path());
+            db.connection().unwrap().execute_batch(
+                "INSERT INTO projects(id,name,created_at,updated_at) VALUES ('p','项目','now','now');
+                 INSERT INTO tasks(id,project_id,title,created_at,updated_at) VALUES ('t','p','任务','now','now');
+                 INSERT INTO executions(id,project_id,task_id,work_epoch,actor,outcome,summary,state,created_at)
+                   VALUES ('e','p','t',1,'fixture','SUCCESS','summary','state','now');"
+            ).unwrap();
+            let reference = "证".repeat(9_000);
+            let conn = db.connection().unwrap();
+            for index in 0..80 {
+                conn.execute(
+                    "INSERT INTO verifications(id,execution_id,method,scope,command,state,passed,covers_scope,notes,\"references\",created_at)
+                       VALUES (?1,'e','TEST','scope','command','state',1,1,'note',?2,'now')",
+                    params![format!("v{index}"), format!("{index}{reference}")],
+                ).unwrap();
+            }
+            let info = manager.backup(&mut db, root.path()).unwrap();
+            let directory = backup_dir(&info);
+            assert_eq!(fs::read_dir(&directory).unwrap().count(), 2);
+            assert_eq!(info["manifest"]["format"], 2);
+            assert_eq!(info["manifest"]["references"], json!({"count": 80}));
+            db.connection().unwrap().execute("DELETE FROM verifications", []).unwrap();
+            let preview = manager.prepare_restore(&mut db, &directory).unwrap();
+            assert_eq!(preview["manifest"], info["manifest"]);
+            manager.restore(&mut db, preview["token"].as_str().unwrap()).unwrap();
+            db.close().unwrap();
+            db = Database::open(&db.file).unwrap();
+            let mut query = db.connection().unwrap()
+                .prepare("SELECT \"references\" FROM verifications ORDER BY rowid").unwrap();
+            let restored: Vec<String> = query.query_map([], |row| row.get(0)).unwrap()
+                .collect::<Result<_, _>>().unwrap();
+            let expected: Vec<_> = (0..80).map(|index| format!("{index}{reference}")).collect();
+            assert_eq!(restored, expected);
+        }
+
+        #[test]
+        fn reference_read_failure_leaves_no_partial_backup() {
+            let root = fixture();
+            let (mut db, mut manager) = setup(root.path());
+            db.connection().unwrap().execute(
+                "INSERT INTO projects(id,name,directory,created_at,updated_at) VALUES ('p','项目',CAST(x'80' AS TEXT),'now','now')", [],
+            ).unwrap();
+            let destination = root.path().join("backups");
+            fs::create_dir(&destination).unwrap();
+            fs::write(destination.join("keep.txt"), "existing file").unwrap();
+            assert_storage(manager.backup(&mut db, &destination));
+            assert_eq!(fs::read_dir(&destination).unwrap().count(), 1);
+            assert_eq!(fs::read_to_string(destination.join("keep.txt")).unwrap(), "existing file");
+            assert_eq!(read_note(&db), "备份值🙂");
+        }
+
+        #[test]
         fn restore_replaces_all_data_keeps_latest_recovery_and_persists_after_reopen() {
             let root = fixture();
             let (mut db, mut manager) = setup(root.path());
@@ -177,6 +231,56 @@ mod data {
         }
 
         #[test]
+        fn restore_rejects_stale_task_writes_even_when_the_backup_revision_matched() {
+            let root = fixture();
+            let (mut db, mut manager) = setup(root.path());
+            let empty = backup_dir(&manager.backup(&mut db, root.path()).unwrap());
+            let project = Uuid::new_v4().to_string();
+            let task = Uuid::new_v4().to_string();
+            let conn = db.connection().unwrap();
+            conn.execute(
+                "INSERT INTO projects(id,name,created_at,updated_at) VALUES (?1,'项目','now','now')",
+                [&project],
+            ).unwrap();
+            conn.execute(
+                "INSERT INTO tasks(id,project_id,title,created_at,updated_at) VALUES (?1,?2,'任务','now','now')",
+                [&task, &project],
+            ).unwrap();
+            let backup = backup_dir(&manager.backup(&mut db, root.path()).unwrap());
+            let mut request = json!({"request_id":Uuid::new_v4().to_string(),"project_id":project,"task_id":task,
+                "expected_revision":1,"status":"IN_PROGRESS"});
+            for directory in [&backup, &empty, &backup] {
+                let preview = manager.prepare_restore(&mut db, directory).unwrap();
+                manager.restore(&mut db, preview["token"].as_str().unwrap()).unwrap();
+                if directory == &empty { continue; }
+                db.close().unwrap();
+                db = Database::open(&db.file).unwrap();
+                let conn = db.conn.as_mut().unwrap();
+                let error = project_hub_core::projects::dispatch(
+                    conn, "projects:task-transition", request.clone(),
+                ).unwrap_err();
+                assert_eq!(error.code, "CONFLICT");
+                let (revision, status): (i64, String) = conn.query_row(
+                    "SELECT revision,status FROM tasks WHERE id=?1", [&task],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                ).unwrap();
+                assert_eq!(status, "PLANNED");
+                request["expected_revision"] = json!(revision);
+            }
+            let conn = db.conn.as_mut().unwrap();
+            let result = project_hub_core::projects::dispatch(
+                conn, "projects:task-transition", request.clone(),
+            ).unwrap();
+            let request_id = request["request_id"].as_str().unwrap();
+            assert_eq!(project_hub_core::common::mutation_receipt(
+                conn, "task.transition", request_id, &project, Some(&task),
+            ).unwrap(), result);
+            assert_eq!(project_hub_core::common::mutation_receipt(
+                conn, "task.transition", request_id, &project, None,
+            ).unwrap_err().code, "NOT_FOUND");
+        }
+
+        #[test]
         fn preview_is_private_and_does_not_follow_changes_to_selected_backup() {
             let root = fixture();
             let (mut db, mut manager) = setup(root.path());
@@ -200,9 +304,12 @@ mod data {
             let first = manager
                 .prepare_restore(&mut db, &backup_dir(&info))
                 .unwrap();
+            let first_workspace = work(&db);
             let second = manager
                 .prepare_restore(&mut db, &backup_dir(&info))
                 .unwrap();
+            assert!(!first_workspace.exists());
+            assert!(work(&db).join("candidate.sqlite").is_file());
             assert_eq!(
                 manager
                     .restore(&mut db, first["token"].as_str().unwrap())
@@ -279,6 +386,8 @@ mod data {
                 assert_storage(manager.prepare_restore(&mut db, &dir));
                 assert_eq!(read_note(&db), "备份值🙂", "{case}");
                 assert!(!marker(&db).exists());
+                let work_root = db.file.parent().unwrap().join("restore-work");
+                assert_eq!(fs::read_dir(work_root).unwrap().count(), 0, "{case}");
             }
         }
 
@@ -543,6 +652,24 @@ mod data {
             );
             assert_eq!(read_note(&db), "备份值🙂");
         }
+        #[test]
+        fn discarding_preview_keeps_the_backup_and_revokes_the_token() {
+            let root = fixture();
+            let (mut db, mut manager) = setup(root.path());
+            let info = manager.backup(&mut db, root.path()).unwrap();
+            let directory = backup_dir(&info);
+            let preview = manager.prepare_restore(&mut db, &directory).unwrap();
+            let workspace = work(&db);
+            manager.discard_restore_preview().unwrap();
+            assert!(!workspace.exists());
+            assert!(directory.join("database.sqlite").is_file());
+            assert_eq!(
+                manager.restore(&mut db, preview["token"].as_str().unwrap()).unwrap_err().code,
+                "INVALID_INPUT"
+            );
+            assert_eq!(read_note(&db), "备份值🙂");
+        }
+
         #[test]
         fn backup_and_preview_require_an_open_live_connection() {
             let root = fixture();

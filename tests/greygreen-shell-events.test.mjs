@@ -25,8 +25,12 @@ window.draw=({withCurrent=true,dirty=false,active='workspace',projectName='项�
 window.draw()
 window.saved='原始文字'
 window.failSave=false
+window.failAiStats=true
 window.projectHub={
- system:{getStatus:async()=>({ok:true,value:{appVersion:'1.0.0',packaged:false,runtimeVersion:'2',webviewVersion:'1',sqliteVersion:'3',schemaVersion:1,databasePath:'D:/test/database.sqlite'}})},
+ system:{
+  getStatus:async()=>({ok:true,value:{appVersion:'1.0.0',packaged:false,runtimeVersion:'2',webviewVersion:'1',sqliteVersion:'3',schemaVersion:1,databasePath:'D:/test/database.sqlite'}}),
+  getAiStats:async()=>window.failAiStats?{ok:false,error:{code:'STORAGE_ERROR',message:'模拟统计读取失败'}}:{ok:true,value:{total_calls:0}},
+ },
  settings:{getStartupNote:async()=>({ok:true,value:window.saved}),setStartupNote:async({note})=>window.failSave?{ok:false,error:{code:'STORAGE_ERROR',message:'模拟保存失败'}}:(window.saved=note,{ok:true,value:null})}
 }
 window.drawSystem=()=>{
@@ -39,7 +43,7 @@ test('项目选择和当前项目回跳只派发一次，并覆盖回调缺省�
  assert.ok(modulePath,'需要 PROJECTHUB_PLAYWRIGHT_MODULE')
  const {chromium}=await import(pathToFileURL(modulePath).href)
  const route='/__greygreen-shell-events',entry='/__greygreen-shell-events.js'
- const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:0},plugins:[{name:'greygreen-shell-events',resolveId:id=>id===entry?'\0'+entry:null,load:id=>id==='\0'+entry?harness:null,configureServer(server){server.middlewares.use(async(req,res,next)=>{if(req.url!==route)return next();res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml(route,`<!doctype html><div id="root"></div><script type="module" src="${entry}"></script>`))})}}]})
+ const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:12000},plugins:[{name:'greygreen-shell-events',resolveId:id=>id===entry?'\0'+entry:null,load:id=>id==='\0'+entry?harness:null,configureServer(server){server.middlewares.use(async(req,res,next)=>{if(req.url!==route)return next();res.setHeader('Content-Type','text/html');res.end(await server.transformIndexHtml(route,`<!doctype html><div id="root"></div><script type="module" src="${entry}"></script>`))})}}]})
  let browser
  try{
   await server.listen()
@@ -80,7 +84,12 @@ test('项目选择和当前项目回跳只派发一次，并覆盖回调缺省�
   assert.deepEqual(errors,[])
   await page.evaluate(()=>window.drawSystem())
   const note=page.getByRole('textbox',{name:'检查文字'})
+  await page.getByRole('alert').filter({hasText:'模拟统计读取失败'}).waitFor()
   await note.fill('待保存文字')
+  await page.evaluate(()=>{window.failAiStats=false})
+  await page.getByRole('button',{name:'重试读取调用统计'}).click()
+  await page.getByText('尚无 AI 核对或混合检索调用记录。').waitFor()
+  assert.equal(await note.inputValue(),'待保存文字')
   await page.getByRole('button',{name:'项目总览',exact:true}).click()
   await page.getByRole('alert').filter({hasText:'有未保存的输入'}).waitFor()
   assert.equal(await note.inputValue(),'待保存文字')

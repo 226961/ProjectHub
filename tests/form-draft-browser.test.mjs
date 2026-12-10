@@ -39,7 +39,7 @@ test('form drafts survive restarts without silently resubmitting',{timeout:60000
  assert.ok(process.env.PROJECTHUB_PLAYWRIGHT_MODULE,'Set PROJECTHUB_PLAYWRIGHT_MODULE to playwright-core/index.mjs')
  const {chromium}=await import(pathToFileURL(process.env.PROJECTHUB_PLAYWRIGHT_MODULE).href)
  const server=await createServer({
-  server:{host:'127.0.0.1',port:0,strictPort:false},logLevel:'error',
+  server:{host:'127.0.0.1',port:12000,strictPort:false},logLevel:'error',
   plugins:[{
    name:'draft-test-harness',
    resolveId(id){if(id==='/__draft-harness.js')return '\0draft-harness.js'},
