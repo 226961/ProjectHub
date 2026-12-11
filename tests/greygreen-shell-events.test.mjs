@@ -105,9 +105,10 @@ test('项目选择和当前项目回跳只派发一次，并覆盖回调缺省�
   await page.getByRole('button',{name:'保存检查文字',exact:true}).click()
   await page.getByRole('status').filter({hasText:'已保存到 SQLite'}).waitFor()
   assert.equal(await page.evaluate(()=>window.saved),'待保存文字')
-  await page.getByRole('button',{name:'项目总览',exact:true}).waitFor()
-  assert.equal(await page.getByRole('button',{name:'项目总览',exact:true}).isEnabled(),true)
-  assert.equal(await page.getByRole('alert').filter({hasText:'有未保存的输入'}).count(),0)
+  await page.waitForFunction(()=>{
+   const button=[...document.querySelectorAll('button')].find(element=>element.getAttribute('aria-label')==='项目总览')
+   return button&&!button.disabled&&![...document.querySelectorAll('[role="alert"]')].some(element=>element.textContent.includes('有未保存的输入'))
+  })
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true)
   await page.setViewportSize({width:390,height:700})
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true)
