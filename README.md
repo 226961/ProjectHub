@@ -33,7 +33,7 @@ flowchart LR
 [模型评测面板旧版截图](docs/model-evaluation.png)展示了本次评测的样本数和 Hybrid 准确率，页面现已扩展为两组指标对照。
 
 - 技术栈：Tauri 2 + Rust + SQLite；前端 React 19 + TypeScript + Vite；Python 3.11+。
-- 平台：Windows x64，需要 WebView2。提供未签名免安装包和 Windows 安装包；安装包使用和验证范围见[工程运行说明](docs/工程运行说明.md#9-windows-安装候选)。当前没有自动更新或云服务。
+- 平台：Windows x64，需要 WebView2。提供未签名免安装包和 Windows 安装包；安装包使用和验证范围见[工程运行说明](docs/工程运行说明.md#9-windows-安装版)。当前没有自动更新或云服务。
 - 定位：单人本地使用，界面语言为中文。
 
 ## 获取与启动
@@ -44,7 +44,7 @@ flowchart LR
 
 从 [v1.3.3 GitHub Release](https://github.com/226961/ProjectHub/releases/tag/v1.3.3) 下载 Windows x64 安装包或免安装 ZIP，按[发布说明](docs/release-v1.3.3.md)校验下载的文件。
 
-- 下载**安装版**后运行安装包，从开始菜单打开 ProjectHub。数据位于 `%LOCALAPPDATA%/ProjectHubData/live/`。迁入旧便携版记录前，先备份两边已有的数据。详见 [Windows 安装与迁移说明](docs/工程运行说明.md#9-windows-安装候选)。
+- 下载**安装版**后运行安装包，从开始菜单打开 ProjectHub。数据位于 `%LOCALAPPDATA%/ProjectHubData/live/`。迁入旧便携版记录前，先备份两边已有的数据。详见 [Windows 安装与迁移说明](docs/工程运行说明.md#9-windows-安装版)。
 - 下载**免安装版**后解压完整 `ProjectHub` 目录，保留其中的 `release/` 结构，再双击 `启动 ProjectHub.cmd`。数据位于解压目录下的 `data/tauri/live/`。
 
 免安装包与源码升级命令 `npm run release:live` 生成的启动入口固定指向 `release/tauri-v<版本>/ProjectHubTauri.exe`，程序缺失时启动脚本会停止。

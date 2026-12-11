@@ -2,7 +2,7 @@ import {useState} from 'react'
 import type {ContextRetrievalResult,RetrievedContextItem} from '../../shared/memory'
 import s from '../projects/workspace.module.css'
 
-/** 独立的历史检索草稿；默认本地 BM25，联网向量需先单独勾选授权。 */
+/** Independent history retrieval draft; consent applies only to remote embeddings. */
 export function ContextRetrieval({projectId,taskId,onInsert}:{projectId:string;taskId?:string;onInsert?:(item:RetrievedContextItem)=>void}){
  const [query,setQuery]=useState(''),[allowRemote,setAllowRemote]=useState(false),[busy,setBusy]=useState(false)
  const [result,setResult]=useState<ContextRetrievalResult|null>(null),[error,setError]=useState(''),[selected,setSelected]=useState<string[]>([])
@@ -19,7 +19,7 @@ export function ContextRetrieval({projectId,taskId,onInsert}:{projectId:string;t
  return <section className={s.section} aria-label="检索关联历史"><h3>检索关联历史</h3>
   <p className={s.muted}>只返回相关的项目记忆、问题、决策、任务与交接片段；不会覆盖原草稿。选择结果后由你决定是否复制到上下文。</p>
   <label>检索问题<textarea value={query} maxLength={500} rows={3} onChange={event=>setQuery(event.target.value)}/></label>
-  <label className={s.check}><input type="checkbox" checked={allowRemote} disabled={busy} onChange={event=>setAllowRemote(event.target.checked)}/>同意将查询和候选文本发送到 Embeddings 服务；不勾选则仅用本地 BM25。</label>
+  <label className={s.check}><input type="checkbox" checked={allowRemote} disabled={busy} onChange={event=>setAllowRemote(event.target.checked)}/>允许在本地向量不可用时将查询和候选文本发送到远程 Embeddings 服务。不勾选时不外发，仍可使用已配置的本地向量；没有可用向量时使用本地 BM25。</label>
   <div className={s.actions}><button type="button" className={s.secondary} disabled={busy||!query.trim()} onClick={()=>void search()}>{busy?'正在检索…':'检索关联历史'}</button></div>
   {error&&<p role="alert" className={s.warning}>{error}</p>}
   {result&&<div><p>{result.usage.mode==='HYBRID'?'混合检索':'本地 BM25'} · {result.items.length} 条 · 约 {result.used_tokens}/{result.token_budget} Token{result.usage.fallback_reason?` · ${result.usage.fallback_reason}`:''}</p>

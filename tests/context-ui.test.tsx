@@ -2,6 +2,7 @@ import {expect,it} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
 import type {ContextDraft,ContextSnapshot} from '../src/shared/memory'
 import {ContextContent,ContextConfirmation,ContextHistory,ContextSnapshotView} from '../src/renderer/memory/ContextPage'
+import {ContextRetrieval} from '../src/renderer/memory/ContextRetrieval'
 import {Shell} from '../src/renderer/ui/Shell'
 
 const draft:ContextDraft={body:'# 项目恢复\n\n## 事实\n<原样正文>\n\n## 规则建议（待确认）\n核对当前任务',generated_at:'2026-11-12T01:00:00Z',source_refs:['project:p','memory:p:revision:2','session:s'],source_revision:3}
@@ -27,6 +28,11 @@ it('history reads the selected immutable original rather than regenerating curre
 it('empty context history makes no success claim and sources missing in a draft remain explicit',()=>{
  expect(renderToStaticMarkup(<ContextHistory snapshots={[]} selectedId={null} onOpen={()=>{}}/>)).toContain('暂无已保存的上下文快照')
  expect(renderToStaticMarkup(<ContextContent content={{...draft,source_refs:[]}}/>)).toContain('未记录来源')
+})
+it('explains that remote consent covers query and candidate text, without disabling local embeddings',()=>{
+ const html=renderToStaticMarkup(<ContextRetrieval projectId="p"/>)
+ expect(html).toContain('不勾选时不外发，仍可使用已配置的本地向量')
+ expect(html).toContain('将查询和候选文本发送到远程 Embeddings 服务')
 })
 it('labels the shell as a local desktop app without a stale release stage',()=>{
  const html=renderToStaticMarkup(<Shell active="memory" projectName="项目" projects={[]} busy={false} breadcrumb="记忆与恢复" onNavigate={()=>{}} onProject={()=>{}}>恢复内容</Shell>)

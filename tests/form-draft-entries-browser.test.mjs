@@ -32,7 +32,11 @@ function record(name,input){
 }
 window.projectHub={
  projects:{setProjectStatus:input=>record('project-status',input)},
- context:{draft:async()=>ok({...context,source_revision:window.contextRevision??1,body:++contextReads===1?'后端原始恢复正文':'自动刷新后的正文'}),save:input=>record('context',input),retrieve:async()=>ok({items:[retrieved],used_tokens:10,token_budget:1200,usage:{mode:'BM25_ONLY',embedding_model:null,embedded_count:0,input_tokens:0,latency_ms:1,fallback_reason:null}}),list:async()=>ok([]),detail:async()=>ok(null)},
+ context:{draft:async()=>ok({...context,source_revision:window.contextRevision??1,body:++contextReads===1?'后端原始恢复正文':'自动刷新后的正文'}),save:input=>record('context',input),
+  retrieve:async input=>{
+   window.calls.push({name:'retrieve',input})
+   return ok({items:[retrieved],used_tokens:10,token_budget:1200,usage:{mode:'BM25_ONLY',embedding_model:null,embedded_count:0,input_tokens:0,latency_ms:1,fallback_reason:null,...window.retrievalUsage}})
+  },list:async()=>ok([]),detail:async()=>ok(null)},
  receipts:{read:async input=>{window.calls.push({name:'receipt',input});return window.receiptCode?{ok:false,error:{code:window.receiptCode,message:window.receiptCode}}:ok({id:'saved-receipt'})}},
  memory:{sessions:async()=>ok([])},
  flow:{detail:async()=>ok(structuredClone(flow)),draft:async()=>ok('新自动生成交接'),saveSnapshot:input=>{flow.snapshots.push({id:'saved-snapshot',project_id:'p',task_id:'t',created_at:'2026-12-02',template_version:'1',body:input.body});return record('snapshot',input)},copySnapshot:async()=>ok(null),exportSnapshot:async()=>ok(true)}
@@ -170,6 +174,31 @@ test('项目状态、上下文确认和交接快照保留真实输入与恢复�
    await page.waitForFunction(()=>window.calls.some(call=>call.name==='context'))
    const call=await page.evaluate(()=>window.calls.find(call=>call.name==='context'))
    assert.match(call.input.draft.body,/必须保留检索内容/)
+  })
+
+  await t.test('历史检索独立展示远程外发许可与实际检索模式',async()=>{
+   await clear();await mount('context')
+   const panel=page.getByRole('region',{name:'检索关联历史',exact:true})
+   const consent=panel.getByRole('checkbox')
+   const search=panel.getByRole('button',{name:'检索关联历史',exact:true})
+   await consent.waitFor()
+   assert.equal(await consent.isChecked(),false)
+   const disclosure=await consent.evaluate(input=>input.labels[0].innerText)
+
+   await page.evaluate(()=>{window.retrievalUsage={mode:'HYBRID',embedding_model:'synthetic-local',embedded_count:1}})
+   await panel.getByLabel('检索问题',{exact:true}).fill('历史约束')
+   await search.click()
+   await panel.getByText(/^混合检索 · 1 条/).waitFor()
+
+   await consent.check()
+   const fallback='本地向量不可用，已降级为本地全文检索'
+   await page.evaluate(reason=>{window.retrievalUsage={fallback_reason:reason}},fallback)
+   await search.click()
+   await panel.getByText(/^本地 BM25 · 1 条/).filter({hasText:fallback}).waitFor()
+
+   const requests=await page.evaluate(()=>window.calls.filter(call=>call.name==='retrieve').map(({input})=>[input.query,input.allow_remote_embedding]))
+   assert.deepEqual(requests,[['历史约束',false],['历史约束',true]])
+   assert.match(disclosure,/不勾选时不外发，仍可使用已配置的本地向量/)
   })
 
   await t.test('旧版按修订存储的上下文草稿仍可在新修订下恢复',async()=>{
