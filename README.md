@@ -2,7 +2,7 @@
 
 本地优先的个人项目管理与交接记录桌面应用。它记录项目目标、阶段、任务、需求池和当前主线，保存不可变的交接快照，并把“执行 / 验证 / 人工验收”分开登记。工具不会自动运行 AI、不会替用户验收，也不提供云端同步。
 
-当前公开版本为 `v1.3.3`。[下载 Windows 免安装包和安装包](https://github.com/226961/ProjectHub/releases/tag/v1.3.3)，使用方式、验证范围和限制见 [v1.3.3 发布说明](docs/release-v1.3.3.md)。历史版本见 [v1.3.2 发布说明](docs/Release说明-v1.3.2.md)、[v1.3.1 发布说明](docs/Release说明-v1.3.1.md)、[v1.3.0 发布说明](docs/Release说明-v1.3.0.md)、[v1.2.0 发布说明](docs/Release说明-v1.2.0.md)、[v1.0.0 发布说明](docs/Release说明-v1.0.0.md)和 [v1.1.0 本地发布说明](docs/Release说明-v1.1.0.md)（1.1.0 未公开发布）。
+当前源码版本为 `v1.3.4`。[下载 Windows 免安装包和安装包](https://github.com/226961/ProjectHub/releases/tag/v1.3.4)，使用方式、验证范围和限制见 [v1.3.4 发布说明](docs/release-v1.3.4.md)。历史版本见 [v1.3.3 发布说明](docs/release-v1.3.3.md)、[v1.3.2 发布说明](docs/Release说明-v1.3.2.md)、[v1.3.1 发布说明](docs/Release说明-v1.3.1.md)、[v1.3.0 发布说明](docs/Release说明-v1.3.0.md)、[v1.2.0 发布说明](docs/Release说明-v1.2.0.md)、[v1.0.0 发布说明](docs/Release说明-v1.0.0.md)和 [v1.1.0 本地发布说明](docs/Release说明-v1.1.0.md)（1.1.0 未公开发布）。
 
 ## 架构与 AI 能力（Eval v3）
 
@@ -42,7 +42,7 @@ flowchart LR
 
 ### 方式 A：使用已发布构建包（推荐）
 
-从 [v1.3.3 GitHub Release](https://github.com/226961/ProjectHub/releases/tag/v1.3.3) 下载 Windows x64 安装包或免安装 ZIP，按[发布说明](docs/release-v1.3.3.md)校验下载的文件。
+从 [v1.3.4 GitHub Release](https://github.com/226961/ProjectHub/releases/tag/v1.3.4) 下载 Windows x64 安装包或免安装 ZIP，按[发布说明](docs/release-v1.3.4.md)校验下载的文件。
 
 - 下载**安装版**后运行安装包，从开始菜单打开 ProjectHub。数据位于 `%LOCALAPPDATA%/ProjectHubData/live/`。迁入旧便携版记录前，先备份两边已有的数据。详见 [Windows 安装与迁移说明](docs/工程运行说明.md#9-windows-安装版)。
 - 下载**免安装版**后解压完整 `ProjectHub` 目录，保留其中的 `release/` 结构，再双击 `启动 ProjectHub.cmd`。数据位于解压目录下的 `data/tauri/live/`。

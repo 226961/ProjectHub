@@ -1,6 +1,6 @@
 [package]
 name = "project-hub-desktop"
-version = "1.3.3"
+version = "1.3.4"
 edition = "2021"
 publish = false
 default-run = "ProjectHubTauri"
